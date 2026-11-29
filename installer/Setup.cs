@@ -2,10 +2,13 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 class Setup {
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+    static extern void SHChangeNotify(int action,uint flags,string path,IntPtr unused);
     const string Product="OneGo";
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
@@ -34,13 +37,15 @@ class Setup {
             if(!String.Equals(setup,current,StringComparison.OrdinalIgnoreCase))File.Copy(current,setup,true);
             Type shellType=Type.GetTypeFromProgID("WScript.Shell");
             dynamic shell=Activator.CreateInstance(shellType);dynamic shortcut=shell.CreateShortcut(link);
-            shortcut.TargetPath=app;shortcut.WorkingDirectory=directory;shortcut.Description=Product;shortcut.Save();
+            shortcut.TargetPath=app;shortcut.IconLocation=app+",0";shortcut.WorkingDirectory=directory;shortcut.Description=Product;shortcut.Save();
+            // Notify Explorer that the existing executable and shortcut now carry a new icon.
+            SHChangeNotify(0x2000,5,app,IntPtr.Zero);SHChangeNotify(0x2000,5,link,IntPtr.Zero);
             string oldLink=Path.Combine(Path.GetDirectoryName(link),"This Bit Right Here.lnk");
             if(File.Exists(oldLink)){
                 dynamic oldShortcut=shell.CreateShortcut(oldLink);
                 if(String.Equals((string)oldShortcut.TargetPath,app,StringComparison.OrdinalIgnoreCase))File.Delete(oldLink);
             }
-            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.5.1");
+            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.5.2");
                 k.SetValue("DisplayIcon",app);k.SetValue("UninstallString","\""+setup+"\" /uninstall");}
             if(!silent)Process.Start(app);return 0;
         }catch(Exception e){if(!silent)MessageBox.Show(e.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}

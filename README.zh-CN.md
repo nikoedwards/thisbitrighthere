@@ -1,4 +1,4 @@
-# OneGo
+# <img src="docs/onego.png" alt="" width="40" align="absmiddle"> OneGo
 
 **指着屏幕说，一口气交代清楚。**
 

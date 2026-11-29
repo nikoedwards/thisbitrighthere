@@ -7,10 +7,17 @@ using System.Windows.Forms;
 
 namespace ThisBit {
     public static class Ui {
+        static readonly Icon WindowIcon=LoadIcon(SystemInformation.IconSize);
+        internal static readonly Icon TrayIcon=LoadIcon(SystemInformation.SmallIconSize);
+        static Icon LoadIcon(Size size) {
+            using(var stream=typeof(Ui).Assembly.GetManifestResourceStream("OneGo.ico"))
+            using(var icon=new Icon(stream,size))return (Icon)icon.Clone();
+        }
         public static readonly Color Ink=Color.FromArgb(29,35,46), Accent=Color.FromArgb(37,83,208),
             Side=Color.FromArgb(239,241,248), Selected=Color.FromArgb(220,222,245),
             Surface=Color.FromArgb(246,247,251), Line=Color.FromArgb(212,216,228), Muted=Color.FromArgb(86,95,114);
         public static void Style(Form w,string title,int width,int height) {
+            w.Icon=WindowIcon;
             w.Text=title; w.Font=new Font("Microsoft YaHei UI",10); w.ClientSize=new Size(width,height); w.ForeColor=Ink;
             w.BackColor=Color.White; w.StartPosition=FormStartPosition.CenterScreen; w.AutoScaleMode=AutoScaleMode.Dpi;
         }
@@ -110,7 +117,6 @@ namespace ThisBit {
         }
         public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
             Ui.Style(this,"设置 · OneGo",840,480); MinimumSize=new Size(720,470);
-            Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
             shell=new WorkspaceShell();SetWorkspace(shell,"设置",WorkspaceShell.RailInk);
             url.Name="SpeechBaseUrl";url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
             shortcut=new ShortcutEditor(s.Hotkey);

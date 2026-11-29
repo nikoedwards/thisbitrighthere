@@ -60,7 +60,6 @@ namespace ThisBit {
             dir=Directory.GetDirectories(settings.Root).Where(p=>File.Exists(Path.Combine(p,"session.json")))
                 .OrderByDescending(p=>Directory.GetLastWriteTimeUtc(p)).FirstOrDefault();
             Ui.Style(this,"OneGo",1040,660);MinimumSize=new Size(800,550);
-            Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
             var shell=new WorkspaceShell();SetWorkspace(shell,"OneGo",WorkspaceShell.RailInk);
             home=new TableLayoutPanel{ColumnCount=1,RowCount=6,Padding=new Padding(24,14,24,14)};
             home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -97,7 +96,7 @@ namespace ThisBit {
             var menu=new ContextMenuStrip();menu.Items.Add("打开",null,delegate{OpenHome();});menu.Items.Add("开始 / 停止录制",null,delegate{Toggle();});
             cancelItem.Click+=delegate{CancelRecording();};menu.Items.Add(cancelItem);
             menu.Items.Add("设置",null,delegate{Configure();});menu.Items.Add("退出",null,delegate{if(busy||capture!=null){OpenHome();return;}closing=true;Close();});
-            tray=new NotifyIcon{Icon=Icon,Text="OneGo",Visible=true,ContextMenuStrip=menu};
+            tray=new NotifyIcon{Icon=Ui.TrayIcon,Text="OneGo",Visible=true,ContextMenuStrip=menu};
             tray.DoubleClick+=delegate{OpenHome();};
             timer.Tick+=delegate{Tick();};timer.Start();RefreshHome();
             cleanupTimer.Tick+=async delegate{await CleanExpiredMedia();};cleanupTimer.Start();

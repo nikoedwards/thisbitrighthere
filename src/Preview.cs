@@ -29,7 +29,6 @@ namespace ThisBit {
             Ui.Style(this,"预览反馈 · OneGo",920,610);MinimumSize=new Size(660,420);
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,208));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            Icon=Icon.ExtractAssociatedIcon(typeof(Preview).Assembly.Location);
             grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));SetWorkspace(grid,"反馈预览",Ui.Side);
             var rail=new Panel{Dock=DockStyle.Fill,BackColor=Ui.Side,Padding=new Padding(12,18,12,12),Margin=Padding.Empty};
             var railTitle=new Label{Dock=DockStyle.Top,Text="讲解片段",Height=42,Font=new Font(Font,FontStyle.Bold)};

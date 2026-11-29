@@ -7,7 +7,6 @@ namespace ThisBit {
     internal sealed class WelcomeWindow : WorkspaceForm {
         internal WelcomeWindow(string hotkey){
             Ui.Style(this,"欢迎使用 OneGo",800,505);MinimumSize=new Size(710,460);
-            Icon=Icon.ExtractAssociatedIcon(typeof(WelcomeWindow).Assembly.Location);
             var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=4,Padding=new Padding(24,14,24,14)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,55));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,45));
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));

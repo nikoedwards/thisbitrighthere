@@ -11,8 +11,9 @@ $references = @('System.Net.Http.dll','System.Web.Extensions.dll','System.Securi
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $project 'src') -Filter '*.cs' | ForEach-Object FullName)
 $app = Join-Path $dist 'ThisBit.exe'
 $icon = '/win32icon:' + (Join-Path $project 'src\ThisBit.ico')
+$appIcon = '/resource:' + (Join-Path $project 'src\ThisBit.ico') + ',OneGo.ico'
 $guide = '/resource:' + (Join-Path $project 'docs\example\after.png') + ',OneGo.Example.png'
-& $compiler /nologo /utf8output /codepage:65001 /platform:x64 /optimize+ /target:winexe $icon $guide "/out:$app" @references @sources
+& $compiler /nologo /utf8output /codepage:65001 /platform:x64 /optimize+ /target:winexe $icon $appIcon $guide "/out:$app" @references @sources
 if ($LASTEXITCODE) { throw 'Client build failed' }
 $setup = Join-Path $dist 'ThisBit-Setup.exe'
 & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 $icon /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll "/resource:$app,ThisBit.exe" "/out:$setup" (Join-Path $project 'installer\Setup.cs')
