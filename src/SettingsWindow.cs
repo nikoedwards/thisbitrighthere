@@ -34,7 +34,7 @@ namespace ThisBit {
             table.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(2,8,6,8)},0,row);
             control.Dock=DockStyle.Fill; control.Margin=new Padding(3,6,3,6); table.Controls.Add(control,1,row);
         }
-        public SettingsWindow(Settings s, Action<Settings> save=null) {
+        public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
             Ui.Style(this,"设置 · This Bit Right Here",620,526); MinimumSize=new Size(520,510);
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); Controls.Add(table);
             url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
@@ -46,6 +46,10 @@ namespace ThisBit {
             mic.Items.Add("自动选择第一个麦克风"); mic.Text=String.IsNullOrEmpty(s.Microphone) ? mic.Items[0].ToString() : s.Microphone;
             Field("快捷键",shortcut); Field("输出内容",output); Field("完成后",delivery);
             Field("麦克风",mic); Field("保存目录",root); Field("API Base URL",url); Field("API Key",key); Field("转写模型",model);
+            if(resolveMissingKey) {
+                Field("",new Label{AutoSize=true,Text=Speech.MissingKeyMessage,ForeColor=Ui.Accent});
+                Shown+=delegate{key.Focus();};
+            }
             var test=Ui.Button("测试转写连接",delegate{}); test.Click+=async delegate {
                 test.Enabled=false; try {await Speech.Check(Values()); MessageBox.Show("连接成功。",Text);} catch(Exception e){Ui.Error(e);} finally {test.Enabled=true;}
             };
@@ -63,6 +67,9 @@ namespace ThisBit {
             var saveButton=Ui.Button("保存",delegate {
                 try {
                     var next=Values();
+                    if(resolveMissingKey && next.Output!=2 && Speech.MissingOpenAIKey(next)) {
+                        key.Focus();throw new ArgumentException(Speech.MissingKeyMessage);
+                    }
                     Directory.CreateDirectory(next.Root);
                     if(save!=null) save(next);
                     Result=next;

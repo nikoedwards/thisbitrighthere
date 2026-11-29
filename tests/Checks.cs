@@ -152,9 +152,10 @@ class Checks {
     sealed class Mock : IDisposable {
         TcpListener listener=new TcpListener(IPAddress.Loopback,0);
         public string Url; public int Requests; public string Error; public Task Worker;
-        readonly bool timed;
-        public Mock(bool withTimestamps=false) {
+        readonly bool timed, rejectKey, anonymous;
+        public Mock(bool withTimestamps=false,bool rejectKey=false,bool anonymous=false) {
             timed=withTimestamps;
+            this.rejectKey=rejectKey; this.anonymous=anonymous;
             listener.Start();Url="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port+"/v1";
             Worker=Task.Run((Action)Serve);
         }
@@ -166,7 +167,7 @@ class Checks {
                         int n=bytes.Count;if(n>=4 && bytes[n-4]==13 && bytes[n-3]==10 && bytes[n-2]==13 && bytes[n-1]==10)break;
                     }
                     string headers=Encoding.ASCII.GetString(bytes.ToArray());
-                    if(!headers.StartsWith("POST /v1/audio/transcriptions ") || !headers.Contains("Bearer test-only"))throw new Exception("Invalid request route or authorization");
+                    if(!headers.StartsWith("POST /v1/audio/transcriptions ") || (anonymous ? headers.Contains("Authorization:") : !headers.Contains("Bearer test-only")))throw new Exception("Invalid request route or authorization");
                     int length=int.Parse(headers.Split(new[]{"\r\n"},StringSplitOptions.None).Single(h=>h.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase)).Split(':')[1]);
                     if(headers.IndexOf("100-continue",StringComparison.OrdinalIgnoreCase)>=0){var cont=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");stream.Write(cont,0,cont.Length);}
                     var body=new byte[length];for(int i=0;i<length;){int n=stream.Read(body,i,length-i);if(n==0)throw new IOException();i+=n;}
@@ -176,7 +177,7 @@ class Checks {
                     string json=index==1 ? "{\"error\":\"unsupported response_format\"}" : (index==2 ? "{\"text\":\"Opening this theme menu hides Save.\"}" : "{\"text\":\"Keep Save visible.\"}");
                     if(timed)json="{\"text\":\"open menu\",\"segments\":[{\"start\":0.1,\"end\":0.3,\"text\":\"open menu\"}]}";
                     var content=Encoding.UTF8.GetBytes(json);
-                    var head=Encoding.ASCII.GetBytes("HTTP/1.1 "+(!timed && index==1?"400 Bad Request":"200 OK")+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+content.Length+"\r\n\r\n");
+                    var head=Encoding.ASCII.GetBytes("HTTP/1.1 "+(rejectKey?"401 Unauthorized":(!timed && index==1?"400 Bad Request":"200 OK"))+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+content.Length+"\r\n\r\n");
                     stream.Write(head,0,head.Length);stream.Write(content,0,content.Length);
                 }
             }catch(SocketException){}catch(Exception e){Error=e.Message;}
@@ -186,6 +187,20 @@ class Checks {
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
+            try {
+                Speech.Check(new Settings()).GetAwaiter().GetResult();
+                throw new Exception("Expected a local missing-key error");
+            } catch(InvalidOperationException e){Check(e.Message==Speech.MissingKeyMessage,"OpenAI missing key caught before upload");}
+            using(var local=new Mock(true,false,true)) {
+                Speech.Check(new Settings{BaseUrl=local.Url}).GetAwaiter().GetResult();
+                Check(local.Requests==1,"keyless local transcription provider remains supported");
+            }
+            using(var denied=new Mock(true,true)) {
+                try {
+                    Speech.Check(new Settings{BaseUrl=denied.Url,Secret=Files.Protect("test-only")}).GetAwaiter().GetResult();
+                    throw new Exception("Expected authentication failure");
+                }catch(IOException e){Check(e.Message.Contains("401") && e.Message.Contains("API Key") && !e.Message.Contains("test-only"),"actionable 401 without credential disclosure");}
+            }
             if(args.Length==2 && args[0]=="--benchmark") {
                 string original=Path.GetFullPath(args[1]);
                 foreach(int seconds in new[]{15,60,180}) {

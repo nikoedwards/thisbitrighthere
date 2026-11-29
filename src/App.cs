@@ -75,8 +75,9 @@ namespace ThisBit {
         void BackgroundStatus(string value){if(!IsDisposed) BeginInvoke((Action)(()=>Status(value)));}
         void Notice(string value){Status(value);tray.ShowBalloonTip(3500,"This Bit Right Here",value,ToolTipIcon.Info);}
         void OpenHome(){Show();WindowState=FormWindowState.Normal;Activate();}
-        void Configure() {
-            if(busy || capture!=null || dialog)return;dialog=true;
+        void Configure() { Configure(false); }
+        bool Configure(bool resolveMissingKey) {
+            if(busy || capture!=null || dialog)return false;dialog=true;
             Action toggle=()=>BeginInvoke((Action)Toggle);
             bool saved=false;
             Desktop.Unbind(Handle);
@@ -87,12 +88,13 @@ namespace ThisBit {
                     try { Files.Write(Files.Config,next); }
                     catch { Desktop.Unbind(Handle); throw; }
                     settings=next; saved=true; Status("设置已保存");
-                })) form.ShowDialog(this);
+                },resolveMissingKey)) form.ShowDialog(this);
             } catch(Exception e){Ui.Error(e);}
             finally {
                 if(!saved && !Desktop.Bind(Handle,settings.Hotkey,toggle)) Status("快捷键冲突，请到设置改键。");
                 dialog=false;RefreshHome();
             }
+            return saved;
         }
         protected override void WndProc(ref Message m){if(m.Msg==0x0312 && m.WParam.ToInt32()==1){BeginInvoke((Action)Toggle);return;}base.WndProc(ref m);}
         void Tick(){
@@ -108,6 +110,9 @@ namespace ThisBit {
         async void Toggle() {
             if(busy||dialog)return;
             if(capture!=null){Stop();return;}
+            if(settings.Output!=2 && Speech.MissingOpenAIKey(settings)) {
+                OpenHome();Status("请先设置转写服务，或选择仅视频");Configure(true);return;
+            }
             if(Media.Exe==null || (!File.Exists(Files.Config) && settings.Output!=2)){
                 OpenHome();Status("请先完成组件和转写设置");Configure();return;
             }
@@ -160,7 +165,12 @@ namespace ThisBit {
             OpenHome();Status("未完成 · 可更改设置后重新处理");Ui.Error(e);
         }
         async void Reprocess(){
-            if(busy || capture!=null || dir==null)return;busy=true;RefreshHome();
+            if(busy || capture!=null || dialog || dir==null)return;
+            if(settings.Output!=2 && !File.Exists(Path.Combine(dir,"transcript.json")) && Speech.MissingOpenAIKey(settings)) {
+                OpenHome();Status("录像已保存 · 配置后继续处理");
+                if(!Configure(true)) return;
+            }
+            busy=true;RefreshHome();
             try {session=Session.Load(dir);session.Output=settings.Output;target=recentCodex;await ProcessAndDeliver();}
             catch(Exception e){Failed(e);}finally{busy=false;RefreshHome();}
         }

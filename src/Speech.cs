@@ -14,6 +14,12 @@ namespace ThisBit {
         public byte[] Wave;
     }
     public static class Speech {
+        public const string MissingKeyMessage="OpenAI 转写需要 API Key。请在设置里填写，或将输出改为“仅视频”。";
+        public static bool MissingOpenAIKey(Settings s) {
+            Uri uri;
+            return String.IsNullOrWhiteSpace(s.Secret) && Uri.TryCreate(s.BaseUrl,UriKind.Absolute,out uri) &&
+                String.Equals(uri.Host,"api.openai.com",StringComparison.OrdinalIgnoreCase);
+        }
         static readonly HttpClient net = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(90) };
         public static Uri Endpoint(Settings settings) {
             Uri uri;
@@ -68,6 +74,7 @@ namespace ThisBit {
         sealed class Reply { public string text {get;set;} public List<Row> segments {get;set;} }
         sealed class Row { public double start {get;set;} public double end {get;set;} public string text {get;set;} }
         static async Task<HttpResponseMessage> Request(Settings s, AudioPart part, string format) {
+            if(MissingOpenAIKey(s)) throw new InvalidOperationException(MissingKeyMessage);
             using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(s))) {
                 var key = Files.Unprotect(s.Secret);
                 if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -75,7 +82,13 @@ namespace ThisBit {
                 var audio = new ByteArrayContent(part.Wave); audio.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
                 form.Add(audio, "file", "speech.wav"); form.Add(new StringContent(s.Model), "model");
                 form.Add(new StringContent(format), "response_format");
-                return await net.SendAsync(request).ConfigureAwait(false);
+                var response=await net.SendAsync(request).ConfigureAwait(false);
+                if(response.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
+                    response.Dispose();
+                    string reason=String.IsNullOrWhiteSpace(key) ? "请求未配置 API Key" : "服务拒绝了当前 API Key";
+                    throw new IOException("转写服务 "+request.RequestUri.Host+" 返回 401："+reason+"。请在设置中核对 API Key 和 Base URL，再测试连接。");
+                }
+                return response;
             }
         }
         public static async Task Check(Settings s) {
