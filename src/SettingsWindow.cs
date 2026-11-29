@@ -32,6 +32,8 @@ namespace ThisBit {
         TextBox url=new TextBox(),key=new TextBox{UseSystemPasswordChar=true},model=new TextBox(),root=new TextBox();
         readonly ShortcutEditor shortcut;
         readonly NumericUpDown confirmSeconds=new NumericUpDown{Name="ConfirmAfterSeconds",Minimum=1,Maximum=int.MaxValue};
+        readonly NumericUpDown videoDays=new NumericUpDown{Name="VideoRetentionDays",Maximum=int.MaxValue};
+        readonly NumericUpDown screenshotDays=new NumericUpDown{Name="ScreenshotRetentionDays",Maximum=int.MaxValue};
         ComboBox output=new ComboBox(),delivery=new ComboBox(),mic=new ComboBox();
         TableLayoutPanel table;
         readonly WorkspaceShell shell;
@@ -92,6 +94,11 @@ namespace ThisBit {
             Section("输出与交付","\uE72D");Field("输出内容",output,"粘贴给 agent 的内容");Field("完成后",delivery,"生成反馈时执行的操作");Field("保存目录",root);
             confirmSeconds.Value=s.ConfirmationLimit;
             Field("长录像确认（秒）",confirmSeconds,"超过此时长，先确认再调用模型");
+            Section("存储与清理","\uE74D");
+            videoDays.Value=Math.Max(0,s.VideoRetentionDays);screenshotDays.Value=Math.Max(0,s.ScreenshotRetentionDays);
+            Field("源录像保留天数",videoDays,"含录制中产生的临时音轨，0 表示长期保留");
+            Field("截图保留天数",screenshotDays,"含标注和编辑后的截图，0 表示长期保留");
+            Field("",new Label{AutoSize=true,Text="应用运行时每天检查。到期后删除本地媒体，保留转写和反馈文字。",ForeColor=Ui.Muted});
             servicePage=Section("转写服务","\uE753");
             var preset=Ui.Button("使用 Gemini 4 Argon",delegate{
                 if(!String.Equals(url.Text.Trim().TrimEnd('/'),WaterPipe.BaseUrl,StringComparison.OrdinalIgnoreCase))key.Clear();
@@ -124,6 +131,7 @@ namespace ThisBit {
         Settings Values() {
             var s=new Settings{BaseUrl=url.Text.Trim(),Secret=Files.Protect(key.Text.Trim()),Model=model.Text.Trim(),
                 Root=Path.GetFullPath(root.Text.Trim()),Hotkey=shortcut.Value,Output=output.SelectedIndex,Delivery=delivery.SelectedIndex,ConfirmAfterSeconds=(int)confirmSeconds.Value,
+                VideoRetentionDays=(int)videoDays.Value,ScreenshotRetentionDays=(int)screenshotDays.Value,
                 Microphone=mic.Text==mic.Items[0].ToString() ? "" : mic.Text.Trim()};
             if(s.Output!=2) {Speech.Endpoint(s); if(s.Model.Length==0) throw new ArgumentException("请输入转写模型。");}
             return s;

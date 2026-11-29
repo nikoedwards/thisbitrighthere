@@ -26,6 +26,10 @@ When a recording exceeds **60 seconds** and needs a model request, the app saves
 
 Use **暂停处理 / 继续处理** (Pause / Resume) in the progress popup or main window during analysis. Pausing blocks new model requests immediately. Requests already sent may still be billed. Resuming continues the same job.
 
+In **设置 → 存储与清理** (Settings → Storage and cleanup), set separate retention periods for source video and screenshots. The default is **7 days** for MP4s and temporary audio, **30 days** for generated and edited PNGs. Set either value to **0** to keep that type indefinitely. Age is measured from each file's last modification. The app checks at startup, daily while running, and after settings are saved. Deletion waits while recording, processing, paused, or previewing. Existing and unprocessed recordings in the configured directory are included.
+
+Expired media is deleted locally. Transcripts, history, and saved Markdown are retained. Links in earlier handoffs expire with their files. Copying feedback again includes only available media. Keep a separate copy or disable video expiry if you need to reprocess a recording later.
+
 Home pairs a marked frame with its narration from the latest handoff. Copy the brief directly into the current agent chat. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
 
 ![Recent handoff in the recording workbench](docs/workbench.png)

@@ -149,6 +149,49 @@ class Checks {
         control.Resume();control.Resume();
         Check(Task.WaitAll(new Task[]{queued,retry},3000) && sent==3,"resume dispatches each waiting request exactly once");
     }
+    static void CheckMediaRetention(){
+        var settings=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Settings>("{}");
+        Check(settings.VideoRetentionDays==7 && settings.ScreenshotRetentionDays==30,"existing settings acquire independent media retention defaults");
+        settings.Root=Path.Combine(Path.GetTempPath(),"ThisBit-Retention-"+Guid.NewGuid().ToString("N"));
+        string dir=Path.Combine(settings.Root,"20260101-120000-abcdef");
+        string batch=Path.Combine(dir,"frames-a123456789");
+        Directory.CreateDirectory(batch);
+        var now=new DateTime(2026,11,29,0,0,0,DateTimeKind.Utc);
+        Func<string,int,string> make=(relative,days)=>{
+            string file=Path.Combine(dir,relative);File.WriteAllText(file,"fixture");
+            File.SetLastWriteTimeUtc(file,now.AddDays(-days));return file;
+        };
+        string video=make("recording.mp4",7),audio=make("speech.tmp.wav",6);
+        string frame=make(@"frames-a123456789\frame-001.png",30),fresh=make(@"frames-a123456789\frame-002.png",29);
+        string edited=make("edit-"+new string('a',32)+".png",31);
+        string personal=make(@"frames-a123456789\my-notes.png",90),loose=make("personal.png",90);
+        string transcript=make("transcript.json",90);
+        var session=new Session{State="ready"};
+        session.Notes.Add(new Note{Text="keep my words",Frames=new List<Frame>{new Frame{File=Path.Combine(Path.GetFileName(batch),"frame-001.png")}}});
+        Feedback.Save(dir,session);
+        string savedFeedback=File.ReadAllText(Path.Combine(dir,"feedback.md"));
+        string unknown=Path.Combine(settings.Root,"other");
+        Directory.CreateDirectory(unknown);new Session().Save(unknown);
+        string other=Path.Combine(unknown,"recording.mp4");File.Copy(video,other);
+        var due=MediaRetention.FindDue(settings,now);
+        Check(due.Count==3 && due.Contains(frame) && due.Contains(video) && due.Contains(edited),"scan selects only expired app-owned media at each threshold");
+        settings.VideoRetentionDays=0;
+        Check(!MediaRetention.RemoveExpired(settings,video,now) && !MediaRetention.FindDue(settings,now).Contains(video),"zero disables a class including queued deletions");
+        File.SetLastWriteTimeUtc(edited,now);
+        Check(!MediaRetention.RemoveExpired(settings,edited,now),"recheck preserves media updated after scanning");
+        settings.VideoRetentionDays=7;
+        Check(MediaRetention.RemoveExpired(settings,video,now) && MediaRetention.RemoveExpired(settings,frame,now),"eligible source video and frame expire");
+        Check(!MediaRetention.RemoveExpired(settings,other,now) && File.Exists(other) && File.Exists(personal) && File.Exists(loose)
+            && File.Exists(audio) && File.Exists(fresh) && File.Exists(edited),"custom files, unowned directories, and newer media survive");
+        Check(File.ReadAllText(Path.Combine(dir,"feedback.md"))==savedFeedback && File.Exists(transcript) && Session.Load(dir).Notes[0].Text=="keep my words",
+            "cleanup preserves saved text and session history");
+        var data=MainWindow.ClipboardData(dir,session);
+        Check(data.GetText().Contains("keep my words") && !data.GetText().Contains(frame) && !data.GetText().Contains(video),
+            "copying again omits expired attachments and preserves narration");
+        using(var preview=new Preview(dir)){preview.Show();Application.DoEvents();preview.Close();}
+        session.Output=1;Check(MainWindow.ClipboardData(dir,session).GetFileDropList().Count==0,"no dead video attachment in video-and-text mode");
+        Check(MediaRetention.FindDue(settings,now).Count==0,"second cleanup is idempotent");
+    }
     static void CheckCostGuard() {
         string root=Path.Combine(Path.GetTempPath(),"ThisBit-Guard-"+Guid.NewGuid().ToString("N"));
         string dir=Path.Combine(root,"take");Directory.CreateDirectory(dir);
@@ -172,6 +215,12 @@ class Checks {
                 var button=(Button)Popup("处理录像").Controls["暂停处理"];
                 button.PerformClick();
                 Check(home.Text=="继续处理" && button.Text==home.Text,"popup pause synchronizes the main window");
+                string old=Path.Combine(root,"20260101-120001-abc123");
+                Directory.CreateDirectory(old);new Session{State="recorded"}.Save(old);
+                string oldVideo=Path.Combine(old,"recording.mp4");File.WriteAllText(oldVideo,"expired");
+                File.SetLastWriteTimeUtc(oldVideo,DateTime.UtcNow.AddDays(-8));
+                window.CleanExpiredMedia().GetAwaiter().GetResult();
+                Check(File.Exists(oldVideo),"scheduled cleanup defers while a job is paused");
                 using(var dismiss=new System.Windows.Forms.Timer{Interval=25}){
                     dismiss.Tick+=delegate{
                         var preview=Application.OpenForms.OfType<Preview>().FirstOrDefault();
@@ -183,6 +232,9 @@ class Checks {
                 }
                 Check(mock.Requests==1 && Session.Load(dir).State=="ready","approved analysis completes via loopback with one upload");
                 Popup("反馈已保存").Close();
+                var cleanup=window.CleanExpiredMedia();
+                WaitFor(()=>cleanup.IsCompleted,"idle cleanup pass");cleanup.GetAwaiter().GetResult();
+                Check(!File.Exists(oldVideo) && File.Exists(video),"idle scheduler cleans old unprocessed media and preserves the current recording");
             }
         }
     }
@@ -305,6 +357,8 @@ class Checks {
                 CaptureSingle(capture,entry,Keys.Menu,0,"LeftAlt");
                 CaptureSingle(capture,entry,Keys.ShiftKey,0x2a<<16,"LeftShift");
                 CaptureSingle(capture,entry,Keys.ShiftKey,0x36<<16,"RightShift");
+                ((NumericUpDown)window.Controls.Find("VideoRetentionDays",true).Single()).Value=0;
+                ((NumericUpDown)window.Controls.Find("ScreenshotRetentionDays",true).Single()).Value=18;
                 entry.Text=" ctrl + alt + 1 ";
                 ((Button)window.Controls.Find("SaveSettings",true).Single()).PerformClick();
                 var expected=Keys.Control|Keys.Alt|Keys.D1;
@@ -313,6 +367,8 @@ class Checks {
                 using(var reopened=new SettingsWindow(Files.Read<Settings>(file))) {
                     var restored=(ComboBox)reopened.Controls.Find("ShortcutValue",true).Single();
                     Check(restored.Text==window.Result.Hotkey,"saved shortcut survives settings reload");
+                    Check(((NumericUpDown)reopened.Controls.Find("VideoRetentionDays",true).Single()).Value==0 &&
+                        ((NumericUpDown)reopened.Controls.Find("ScreenshotRetentionDays",true).Single()).Value==18,"storage settings survive save and reload");
                 }
             } finally { Desktop.Unbind(hotkeyOwner.Handle); File.Delete(file); }
         }
@@ -449,6 +505,7 @@ class Checks {
                 return 0;
             }
             CheckProcessingControl();
+            CheckMediaRetention();
             try {
                 Speech.Check(new Settings()).GetAwaiter().GetResult();
                 throw new Exception("Expected a local missing-key error");
@@ -574,6 +631,7 @@ class Checks {
                 Check(File.ReadAllText(Path.Combine(dir,"agent-brief.md"))==MainWindow.ClipboardData(dir,session).GetText(),"default clipboard matches the agent brief on disk");
                 var many=new Session();
                 for(int n=0;n<10;n++)many.Notes.Add(new Note{Start=n,End=n+1,Text="request "+n,Frames=new List<Frame>{new Frame{Time=n,File=n+".png"}}});
+                foreach(var n in many.Notes)File.WriteAllBytes(Path.Combine(dir,n.Frames[0].File),new byte[0]);
                 var compact=many.AgentBrief(dir);
                 Check(compact.Split(new[]{".png"},StringSplitOptions.None).Length==7 && many.Notes.All(n=>compact.Contains(n.Text)) &&
                     compact.Contains(Path.Combine(dir,"feedback.md")),"six images maximum, every utterance retained, full evidence linked");

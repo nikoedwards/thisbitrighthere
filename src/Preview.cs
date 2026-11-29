@@ -22,6 +22,8 @@ namespace ThisBit {
         Frame Frame {get{return Note==null || frames.SelectedIndex<0 ? null : Note.Frames[frames.SelectedIndex];}}
         public Preview(string path) {
             dir=path;session=Session.Load(dir);video=Path.Combine(dir,"recording.mp4");
+            foreach(var n in session.Notes)n.Frames.RemoveAll(f=>!File.Exists(Path.Combine(dir,f.File)));
+            bool hasVideo=File.Exists(video);
             Ui.Style(this,"预览反馈 · This Bit Right Here",920,610);MinimumSize=new Size(660,420);
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,208));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -51,7 +53,8 @@ namespace ThisBit {
             pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.Controls.Add(pane,1,0);
             pic.Visible=hasImages;pane.Controls.Add(pic,0,1);time.Maximum=(decimal)session.Duration;
-            var tools=Ui.Row(frames,new Label{Text="秒",AutoSize=true},time,Ui.Button("换到这一帧",()=>EditFrame(null)));
+            var replace=Ui.Button("换到这一帧",()=>EditFrame(null));replace.Enabled=time.Enabled=hasVideo;
+            var tools=Ui.Row(frames,new Label{Text="秒",AutoSize=true},time,replace);
             tools.Visible=hasImages;pane.Controls.Add(tools,0,2);
             pane.Controls.Add(new Label{AutoSize=true,Text=session.Output==2?"视频文件":"讲解原话",ForeColor=Ui.Muted,Margin=new Padding(3,8,3,3)},0,3);
             words.BorderStyle=BorderStyle.FixedSingle;pane.Controls.Add(words,0,4);
@@ -63,18 +66,20 @@ namespace ThisBit {
                 observation.TextChanged+=delegate{if(!loading && Note!=null)Note.Observation=observation.Text;};
             }
             var remove=Ui.Button("删除本条",RemoveNote);remove.Visible=session.Output!=2;
-            pane.Controls.Add(Ui.Row(Ui.Button("保存并复制",Commit,true),Ui.Button("播放录像",()=>Process.Start(video)),remove,Ui.Button("关闭",Close)),0,6);
+            var play=Ui.Button("播放录像",()=>Process.Start(video));play.Enabled=hasVideo;
+            var save=Ui.Button("保存并复制",Commit,true);save.Enabled=session.Output!=2 || hasVideo;
+            pane.Controls.Add(Ui.Row(save,play,remove,Ui.Button("关闭",Close)),0,6);
             words.TextChanged+=delegate{if(!loading && Note!=null){Note.Text=words.Text;list.Invalidate();}};
             list.SelectedIndexChanged+=delegate{LoadNote();};frames.SelectedIndexChanged+=delegate{ShowFrame();};
             pic.MouseClick+=delegate(object o,MouseEventArgs e) {
-                if(Frame==null || pic.Image==null) return;
+                if(!hasVideo || Frame==null || pic.Image==null) return;
                 double scale=Math.Min((double)pic.ClientSize.Width/pic.Image.Width,(double)pic.ClientSize.Height/pic.Image.Height);
                 double w=pic.Image.Width*scale,h=pic.Image.Height*scale;
                 double x=(e.X-(pic.ClientSize.Width-w)/2)/w,y=(e.Y-(pic.ClientSize.Height-h)/2)/h;
                 if(x>=0 && x<=1 && y>=0 && y<=1) EditFrame(new PointF((float)x,(float)y));
             };
             ReloadList(0);
-            if(session.Output==2) {words.Text=video;words.ReadOnly=true;}
+            if(session.Output==2) {words.Text=hasVideo?video:"源录像已不在本地。";words.ReadOnly=true;}
             new ToolTip().SetToolTip(pic,"点击画面可移动红圈");
         }
         void ReloadList(int selection) {

@@ -18,7 +18,7 @@ namespace ThisBit {
             var body=new Panel{Dock=DockStyle.Fill};
             list=new ListView{Name="SessionList",Dock=DockStyle.Fill,View=View.Details,BorderStyle=BorderStyle.None,FullRowSelect=true,
                 HideSelection=false,MultiSelect=false,HeaderStyle=ColumnHeaderStyle.Nonclickable,AccessibleName="录制历史"};
-            list.Columns.Add("录制时间",160);list.Columns.Add("状态",86);list.Columns.Add("反馈内容",290);
+            list.Columns.Add("录制时间",160);list.Columns.Add("状态",148);list.Columns.Add("反馈内容",290);
             list.Resize+=delegate{list.Columns[2].Width=Math.Max(100,list.ClientSize.Width-list.Columns[0].Width-list.Columns[1].Width-20);};
             empty=new Label{Text="还没有录制记录",ForeColor=Ui.Muted,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter};
             body.Controls.Add(list);body.Controls.Add(empty);Controls.Add(body,0,1);
@@ -52,8 +52,10 @@ namespace ThisBit {
                             summary=first==null ? "视频" : first.Substring(first.IndexOf(']')+1).Trim();
                         } catch(IOException) { }
                     }
-                    var row=new ListViewItem(new[]{Directory.GetCreationTime(dir).ToString("yyyy-MM-dd  HH:mm:ss"),
-                        File.Exists(feedback)?"已完成":"待处理",summary}){Tag=dir};
+                    bool missingVideo=!File.Exists(Path.Combine(dir,"recording.mp4"));
+                    bool missingFrames=MissingBriefFrames(dir);
+                    string state=missingVideo?(missingFrames?"缺录像和截图":"无源录像"):(missingFrames?"缺截图":File.Exists(feedback)?"已完成":"待处理");
+                    var row=new ListViewItem(new[]{Directory.GetCreationTime(dir).ToString("yyyy-MM-dd  HH:mm:ss"),state,summary}){Tag=dir};
                     list.Items.Add(row);if(dir==selected)row.Selected=true;
                 }
                 if(list.Items.Count>0 && list.SelectedItems.Count==0)list.Items[0].Selected=true;
@@ -61,6 +63,18 @@ namespace ThisBit {
             }catch(IOException e){Ui.Error(e);}
             catch(UnauthorizedAccessException e){Ui.Error(e);}
             finally{list.EndUpdate();SyncActions();}
+        }
+        static bool MissingBriefFrames(string dir){
+            string brief=Path.Combine(dir,"agent-brief.md");
+            if(!File.Exists(brief))return false;
+            string prefix=Path.GetFullPath(dir)+Path.DirectorySeparatorChar;
+            foreach(var line in File.ReadLines(brief).Where(l=>l.StartsWith("  - 图 "))){
+                int start=line.IndexOf(prefix,StringComparison.OrdinalIgnoreCase);
+                if(start<0)continue;
+                string path=line.Substring(start).TrimEnd();
+                if(path.EndsWith(".png",StringComparison.OrdinalIgnoreCase) && path.IndexOf("..",prefix.Length,StringComparison.Ordinal)<0 && !File.Exists(path))return true;
+            }
+            return false;
         }
     }
 }

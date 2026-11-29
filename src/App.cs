@@ -26,6 +26,9 @@ namespace ThisBit {
     public class MainWindow : WorkspaceForm {
         Settings settings; NotifyIcon tray; Label status,detail; HandoffView handoff; HistoryView history; Button record,options,review,retry,copy;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
+        readonly System.Windows.Forms.Timer cleanupTimer=new System.Windows.Forms.Timer{Interval=15000};
+        Queue<string> expiredMedia;
+        bool scanningMedia,removedMedia;
         CapturePopup popup; Screen recordingScreen; volatile float micLevel;
         ProcessingControl processing;
         string processingStage;
@@ -82,15 +85,41 @@ namespace ThisBit {
             tray=new NotifyIcon{Icon=Icon,Text="This Bit Right Here",Visible=true,ContextMenuStrip=menu};
             tray.DoubleClick+=delegate{OpenHome();};
             timer.Tick+=delegate{Tick();};timer.Start();RefreshHome();
+            cleanupTimer.Tick+=async delegate{await CleanExpiredMedia();};cleanupTimer.Start();
+            Disposed+=delegate{cleanupTimer.Dispose();};
             Shown+=delegate{if(!Desktop.Bind(Handle,settings.Hotkey,()=>BeginInvoke((Action)Toggle)))Status("快捷键冲突，请到设置改键。");};
         }
         void RefreshHome() {
             record.Enabled=processing!=null || !busy;options.Enabled=!busy && capture==null;review.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"feedback.md"));
-            retry.Enabled=options.Enabled && dir!=null;
+            retry.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"recording.mp4"));
             detail.Text=settings.Hotkey+"  开始 / 结束     ·     "+Settings.OutputNames[settings.Output]+"     ·     "+Settings.DeliveryNames[settings.Delivery];
-            copy.Enabled=review.Enabled;
             handoff.LoadSession(dir);
+            copy.Enabled=review.Enabled && handoff.CanCopy;
             history.SetAvailable(options.Enabled);
+        }
+        internal async Task CleanExpiredMedia(){
+            if(scanningMedia || closing)return;
+            if(busy || capture!=null || dialog){cleanupTimer.Interval=15000;return;}
+            if(expiredMedia==null){
+                var policy=settings;
+                scanningMedia=true;
+                try{
+                    var due=await Task.Run(()=>MediaRetention.FindDue(policy,DateTime.UtcNow));
+                    if(IsDisposed || Disposing || policy!=settings)return;
+                    expiredMedia=due;
+                }finally{scanningMedia=false;}
+            }
+            if(closing)return;
+            if(busy || capture!=null || dialog){cleanupTimer.Interval=15000;return;}
+            for(int i=0;i<12 && expiredMedia.Count>0;i++)
+                removedMedia|=MediaRetention.RemoveExpired(settings,expiredMedia.Dequeue(),DateTime.UtcNow);
+            if(expiredMedia.Count>0){cleanupTimer.Interval=500;return;}
+            expiredMedia=null;cleanupTimer.Interval=24*60*60*1000;
+            if(removedMedia){
+                handoff.LoadSession(dir,true);RefreshHome();
+                if(history.Visible)history.Reload(settings.Root);
+                removedMedia=false;
+            }
         }
         void Status(string value){status.Text=value;tray.Text=value.Length>45 ? value.Substring(0,45) : "This Bit · "+value;}
         void UpdateProcessing(){
@@ -125,7 +154,7 @@ namespace ThisBit {
                         throw new InvalidOperationException("这个快捷键已被占用，请选择其他组合再保存。");
                     try { Files.Write(Files.Config,next); }
                     catch { Desktop.Unbind(Handle); throw; }
-                    settings=next; saved=true; Status("设置已保存");
+                    settings=next;expiredMedia=null;cleanupTimer.Interval=15000;saved=true;Status("设置已保存");
                 },resolveMissingKey)) form.ShowDialog(this);
             } catch(Exception e){Ui.Error(e);}
             finally {
@@ -327,7 +356,8 @@ namespace ThisBit {
         }
         public static DataObject ClipboardData(string path,Session s) {
             var data=new DataObject();data.SetText(s.AgentBrief(path),TextDataFormat.UnicodeText);
-            if(s.Output!=0){var files=new StringCollection();files.Add(Path.Combine(path,"recording.mp4"));data.SetFileDropList(files);}
+            string video=Path.Combine(path,"recording.mp4");
+            if(s.Output!=0 && File.Exists(video)){var files=new StringCollection();files.Add(video);data.SetFileDropList(files);}
             return data;
         }
         public static void Copy(string path,Session s) {Clipboard.SetDataObject(ClipboardData(path,s),true,8,80);}
@@ -340,7 +370,7 @@ namespace ThisBit {
             if(!closing && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}base.OnFormClosing(e);
         }
         protected override void OnFormClosed(FormClosedEventArgs e){
-            timer.Stop();ShowPopup(null);ReleaseEscape();Desktop.Unbind(Handle);tray.Visible=false;tray.Dispose();
+            timer.Stop();cleanupTimer.Stop();ShowPopup(null);ReleaseEscape();Desktop.Unbind(Handle);tray.Visible=false;tray.Dispose();
             if(capture!=null){try{capture.StandardInput.WriteLine("q");capture.StandardInput.Flush();}catch(IOException){}capture.Dispose();}
             base.OnFormClosed(e);
         }
