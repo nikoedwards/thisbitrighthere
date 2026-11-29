@@ -2,7 +2,7 @@
 
 指着 Windows 桌面上的问题，说出你想改什么。说完回到已有的 Codex 或 Claude Code 对话，粘贴一次，agent 就能按时间看到你的原话和圈出位置的截图。
 
-[下载 Windows 安装包](https://github.com/nikoedwards/thisbitrighthere/releases/latest/download/ThisBit-Setup.exe) · [English](README.md) · [查看示例反馈](docs/example/feedback.md)
+[下载 Windows 安装包](https://github.com/nikoedwards/thisbitrighthere/releases/latest/download/ThisBit-Setup.exe) · [36 秒中文操作演示](docs/overview.zh-CN.mp4) · [English](README.md) · [查看示例反馈](docs/example/feedback.md)
 
 ![演示主题菜单展开后挡住保存按钮，右侧展示生成的标注截图](docs/walkthrough.gif)
 

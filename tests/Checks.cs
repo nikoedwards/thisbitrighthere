@@ -22,17 +22,26 @@ class Checks {
     }
     static void CheckWindowFrame(SettingsWindow window) {
         var top=window.PointToScreen(Point.Empty);
+        var origin=new Point(top.X-window.Left,top.Y-window.Top);
+        int width=window.ClientSize.Width,height=window.ClientSize.Height;
+        var outline=window.Region;
+        Check(outline!=null && !outline.IsVisible(origin) &&
+            !outline.IsVisible(origin.X+width-1,origin.Y) && !outline.IsVisible(origin.X,origin.Y+height-1) &&
+            !outline.IsVisible(origin.X+width-1,origin.Y+height-1) &&
+            outline.IsVisible(origin.X+45,origin.Y) && !outline.IsVisible(origin.X+45,origin.Y-1),
+            "all four corners are clipped and the outline begins on the first client row");
         Check(FrameHit(window,new Point(top.X+240,top.Y+20))==2,"integrated header uses native caption dragging");
         Check(FrameHit(window,new Point(top.X+240,top.Y+1))==12 &&
-            FrameHit(window,new Point(window.Left+2,window.Top+window.Height/2))==10,"top and side resize handles");
+            FrameHit(window,new Point(top.X+2,top.Y+height/2))==10 &&
+            FrameHit(window,new Point(top.X+width/2,top.Y+height-2))==15,"visible top, side and bottom resize handles");
         var maximize=(Button)window.Controls.Find("窗口最大化",true).Single();
         var normal=window.Bounds;
         maximize.PerformClick();Application.DoEvents();
-        Check(window.WindowState==FormWindowState.Maximized && maximize.AccessibleName=="还原" &&
+        Check(window.Region==null && window.WindowState==FormWindowState.Maximized && maximize.AccessibleName=="还原" &&
             System.Windows.Forms.Screen.FromControl(window).WorkingArea.Contains(window.RectangleToScreen(window.ClientRectangle)),
             "maximize fits the monitor working area");
         maximize.PerformClick();Application.DoEvents();
-        Check(window.WindowState==FormWindowState.Normal && window.Bounds==normal,"restore keeps the original bounds");
+        Check(window.Region!=null && window.WindowState==FormWindowState.Normal && window.Bounds==normal,"restore keeps the original bounds and rounded outline");
         var header=window.PointToScreen(new Point(240,20));
         var position=new IntPtr((header.X & 0xffff) | (header.Y << 16));
         SendMessage(window.Handle,0xa3,new IntPtr(2),position);Application.DoEvents();

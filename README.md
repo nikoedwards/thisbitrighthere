@@ -2,7 +2,7 @@
 
 Point at something on your Windows desktop and say what you want changed. Paste once into the coding-agent conversation you already have. Each spoken passage comes with a timestamp and a local screenshot marked at your pointer.
 
-[Download the Windows installer](https://github.com/nikoedwards/thisbitrighthere/releases/latest/download/ThisBit-Setup.exe) · [简体中文](README.zh-CN.md) · [Example feedback](docs/example/feedback.md)
+[Download the Windows installer](https://github.com/nikoedwards/thisbitrighthere/releases/latest/download/ThisBit-Setup.exe) · [36-second walkthrough in Mandarin](docs/overview.zh-CN.mp4) · [简体中文](README.zh-CN.md) · [Example feedback](docs/example/feedback.md)
 
 ![A theme dropdown covers the Save button. The user's desktop and the annotated feedback appear side by side.](docs/walkthrough.gif)
 

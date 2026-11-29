@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -9,6 +10,8 @@ namespace ThisBit {
         [StructLayout(LayoutKind.Sequential)]
         struct MinMaxInfo {public Point Reserved,MaxSize,MaxPosition,MinTrackSize,MaxTrackSize;}
         CaptionStrip caption;
+        TableLayoutPanel workspace;
+        Color sidebarColor;
         protected override CreateParams CreateParams {
             get {
                 var p=base.CreateParams;
@@ -19,10 +22,44 @@ namespace ThisBit {
         }
 
         protected void SetWorkspace(TableLayoutPanel body,string title,Color railColor) {
+            workspace=body;sidebarColor=railColor;
             caption=new CaptionStrip(this,body,title,railColor);
             Controls.Add(body);
             Controls.Add(caption);
             caption.SendToBack();
+            UpdateOutline();
+        }
+
+        // Keep native frame metrics for maximize/restore. Only the painted client
+        // surface belongs to the visible outline; the OS resize frame sits outside it.
+        void UpdateOutline() {
+            if(caption==null || !IsHandleCreated || WindowState==FormWindowState.Minimized)return;
+            bool normal=WindowState==FormWindowState.Normal;
+            int grip=Math.Max(4,caption.Height/8);
+            Padding=normal ? new Padding(grip) : Padding.Empty;
+            if(!normal){Region=null;return;}
+            var origin=PointToScreen(Point.Empty);
+            var box=new Rectangle(origin.X-Left,origin.Y-Top,ClientSize.Width,ClientSize.Height);
+            int d=Math.Min(Math.Min(box.Width,box.Height),Math.Max(12,caption.Height*3/5));
+            if(d<2)return;
+            using(var p=new GraphicsPath()){
+                p.AddArc(box.Left,box.Top,d,d,180,90);
+                p.AddArc(box.Right-d,box.Top,d,d,270,90);
+                p.AddArc(box.Right-d,box.Bottom-d,d,d,0,90);
+                p.AddArc(box.Left,box.Bottom-d,d,d,90,90);p.CloseFigure();
+                Region=new Region(p);
+            }
+            Invalidate();
+        }
+        protected override void OnShown(EventArgs e){UpdateOutline();base.OnShown(e);}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);UpdateOutline();}
+        protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);UpdateOutline();}
+        protected override void OnPaintBackground(PaintEventArgs e){
+            base.OnPaintBackground(e);
+            if(workspace==null)return;
+            var widths=workspace.GetColumnWidths();
+            if(widths.Length!=0)using(var brush=new SolidBrush(sidebarColor))
+                e.Graphics.FillRectangle(brush,0,0,Padding.Left+widths[0],ClientSize.Height);
         }
 
         protected override void WndProc(ref Message m) {
@@ -42,11 +79,18 @@ namespace ThisBit {
             if(m.Msg==NcHitTest && caption!=null) {
                 long xy=m.LParam.ToInt64();
                 var point=PointToClient(new Point((short)xy,(short)(xy>>16)));
+                if(WindowState==FormWindowState.Normal && ClientRectangle.Contains(point)){
+                    int grip=Padding.Left;
+                    bool left=point.X<grip,right=point.X>=ClientSize.Width-grip;
+                    bool top=point.Y<grip,bottom=point.Y>=ClientSize.Height-grip;
+                    int hit=0;
+                    if(top)hit=left?13:right?14:HitTop;
+                    else if(bottom)hit=left?16:right?17:15;
+                    else if(left || right)hit=left?10:11;
+                    if(hit!=0){m.Result=(IntPtr)hit;return;}
+                }
                 if(caption.Bounds.Contains(point)) {
-                    int edge=Math.Max(4,caption.Height/8);
-                    if(WindowState==FormWindowState.Normal && point.Y<edge) {
-                        m.Result=(IntPtr)(point.X<edge ? 13 : point.X>=ClientSize.Width-edge ? 14 : HitTop);
-                    } else m.Result=(IntPtr)HitCaption;
+                    m.Result=(IntPtr)HitCaption;
                     return;
                 }
             }
