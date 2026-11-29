@@ -30,6 +30,8 @@ namespace ThisBit {
         }
     }
     public class Settings {
+        public static readonly string[] OutputNames={"标注截图 + 原话","视频 + 原话","仅视频"};
+        public static readonly string[] DeliveryNames={"自动复制","预览后复制","填入 Codex 草稿"};
         public string BaseUrl = "https://api.openai.com/v1", Secret = "", Model = "whisper-1", Microphone = "";
         public string Root = Path.Combine(Files.Home, "Sessions"), Hotkey = "RightAlt";
         public int Output = 0, Delivery = 0;

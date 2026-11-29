@@ -7,17 +7,22 @@ using System.Windows.Forms;
 
 namespace ThisBit {
     public static class Ui {
-        public static readonly Color Ink=Color.FromArgb(27,41,46), Accent=Color.FromArgb(0,105,90);
+        public static readonly Color Ink=Color.FromArgb(35,41,39), Accent=Color.FromArgb(19,94,78),
+            Side=Color.FromArgb(247,247,244), Selected=Color.FromArgb(225,238,230),
+            Line=Color.FromArgb(221,226,220), Muted=Color.FromArgb(91,101,95);
         public static void Style(Form w,string title,int width,int height) {
-            w.Text=title; w.ClientSize=new Size(width,height); w.Font=new Font("Segoe UI",10); w.ForeColor=Ink;
+            w.Text=title; w.Font=new Font("Microsoft YaHei UI",10); w.ClientSize=new Size(width,height); w.ForeColor=Ink;
             w.BackColor=Color.White; w.StartPosition=FormStartPosition.CenterScreen; w.AutoScaleMode=AutoScaleMode.Dpi;
         }
         public static Button Button(string title,Action action,bool primary=false) {
-            var b=new Button{Text=title,AutoSize=true,MinimumSize=new Size(90,34),Padding=new Padding(7,1,7,1),
+            var b=new SoftButton{Text=title,Outline=!primary,AutoSize=true,MinimumSize=new Size(90,36),Padding=new Padding(8,2,8,2),
                 FlatStyle=FlatStyle.Flat,BackColor=primary ? Accent : Color.White, ForeColor=primary ? Color.White : Ink};
             b.FlatAppearance.BorderColor=primary ? Accent : Color.Silver; b.Click+=delegate{action();}; return b;
         }
         public static void Error(Exception e) { MessageBox.Show(e.GetBaseException().Message,"This Bit Right Here",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        public static Label Heading(string text) {
+            return new Label{Text=text,AutoSize=true,Font=new Font("Microsoft YaHei UI",20,FontStyle.Bold),Margin=new Padding(0,0,0,16)};
+        }
         public static FlowLayoutPanel Row(params Control[] c) {
             var row=new FlowLayoutPanel{AutoSize=true,WrapContents=true,Dock=DockStyle.Fill,Margin=new Padding(0)};
             row.Controls.AddRange(c); return row;
@@ -27,29 +32,38 @@ namespace ThisBit {
         TextBox url=new TextBox(),key=new TextBox{UseSystemPasswordChar=true},model=new TextBox(),root=new TextBox();
         readonly ShortcutEditor shortcut;
         ComboBox output=new ComboBox(),delivery=new ComboBox(),mic=new ComboBox();
-        TableLayoutPanel table=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(16),AutoScroll=true};
+        TableLayoutPanel table;
+        readonly WorkspaceShell shell;
+        Button servicePage;
         public Settings Result;
-        void Field(string label,Control control) {
+        Button Section(string name,string glyph) {
+            var page=new Panel{Padding=new Padding(28,25,28,12),AutoScroll=true};
+            var heading=Ui.Heading(name);heading.Dock=DockStyle.Top;heading.AutoSize=false;heading.Height=62;
+            table=new TableLayoutPanel{Dock=DockStyle.Top,ColumnCount=2,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            page.Controls.Add(table);page.Controls.Add(heading);
+            return shell.Page(name,page,glyph);
+        }
+        void Field(string label,Control control,string hint=null) {
             int row=table.RowCount++; table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            table.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(2,8,6,8)},0,row);
-            control.Dock=DockStyle.Fill; control.Margin=new Padding(3,6,3,6); table.Controls.Add(control,1,row);
+            var caption=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Anchor=AnchorStyles.Left,Margin=new Padding(2,8,6,8)};
+            caption.Controls.Add(new Label{Text=label,AutoSize=true,Margin=Padding.Empty});
+            if(hint!=null)caption.Controls.Add(new Label{Text=hint,AutoSize=true,Font=new Font(Font.FontFamily,9),ForeColor=Ui.Muted,Margin=new Padding(0,3,0,0)});
+            table.Controls.Add(caption,0,row);
+            control.Anchor=AnchorStyles.Left|AnchorStyles.Right;control.Margin=new Padding(14,9,3,9);table.Controls.Add(control,1,row);
         }
         public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
-            Ui.Style(this,"设置 · This Bit Right Here",620,526); MinimumSize=new Size(520,510);
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); Controls.Add(table);
-            url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
+            Ui.Style(this,"设置 · This Bit Right Here",840,480); MinimumSize=new Size(720,470);
+            Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
+            shell=new WorkspaceShell("设置",Icon);Controls.Add(shell);
+            url.Name="SpeechBaseUrl";url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
             shortcut=new ShortcutEditor(s.Hotkey);
             output.DropDownStyle=delivery.DropDownStyle=ComboBoxStyle.DropDownList;
-            output.Items.AddRange(new[]{"标注截图 + 原话","视频 + 原话","仅视频"});
-            delivery.Items.AddRange(new[]{"自动复制","预览后复制","填入 Codex 草稿"});
+            output.Items.AddRange(Settings.OutputNames);
+            delivery.Items.AddRange(Settings.DeliveryNames);
             output.SelectedIndex=s.Output; delivery.SelectedIndex=s.Delivery;
             mic.Items.Add("自动选择第一个麦克风"); mic.Text=String.IsNullOrEmpty(s.Microphone) ? mic.Items[0].ToString() : s.Microphone;
-            Field("快捷键",shortcut); Field("输出内容",output); Field("完成后",delivery);
-            Field("麦克风",mic); Field("保存目录",root); Field("API Base URL",url); Field("API Key",key); Field("转写模型",model);
-            if(resolveMissingKey) {
-                Field("",new Label{AutoSize=true,Text=Speech.MissingKeyMessage,ForeColor=Ui.Accent});
-                Shown+=delegate{key.Focus();};
-            }
+            Section("录制","\uE720");Field("快捷键",shortcut,"点按开始，再按一次结束");Field("麦克风",mic,"录制时使用的输入设备");
             var test=Ui.Button("测试转写连接",delegate{}); test.Click+=async delegate {
                 test.Enabled=false; try {await Speech.Check(Values()); MessageBox.Show("连接成功。",Text);} catch(Exception e){Ui.Error(e);} finally {test.Enabled=true;}
             };
@@ -63,12 +77,19 @@ namespace ThisBit {
                     install.Text="刷新麦克风"; MessageBox.Show("发现 "+list.Count+" 个录音设备。",Text);
                 }catch(Exception e){Ui.Error(e);}finally{install.Enabled=true;}
             };
-            Field("组件",Ui.Row(install,test));
+            Field("录制组件",Ui.Row(install),Media.Exe==null?"首次使用需下载 FFmpeg":"FFmpeg 已就绪");
+            Section("输出与交付","\uE72D");Field("输出内容",output,"粘贴给 agent 的内容");Field("完成后",delivery,"生成反馈时执行的操作");Field("保存目录",root);
+            servicePage=Section("转写服务","\uE753");Field("API Base URL",url);Field("API Key",key);Field("转写模型",model);
+            Field("",Ui.Row(test));
+            if(resolveMissingKey) {
+                Field("",new Label{AutoSize=true,Text=Speech.MissingKeyMessage,ForeColor=Ui.Accent});
+                Shown+=delegate{servicePage.PerformClick();key.Focus();};
+            }
             var saveButton=Ui.Button("保存",delegate {
                 try {
                     var next=Values();
                     if(resolveMissingKey && next.Output!=2 && Speech.MissingOpenAIKey(next)) {
-                        key.Focus();throw new ArgumentException(Speech.MissingKeyMessage);
+                        servicePage.PerformClick();key.Focus();throw new ArgumentException(Speech.MissingKeyMessage);
                     }
                     Directory.CreateDirectory(next.Root);
                     if(save!=null) save(next);
@@ -77,7 +98,9 @@ namespace ThisBit {
                 } catch(Exception e){Ui.Error(e);}
             },true);
             saveButton.Name="SaveSettings";
-            Field("",Ui.Row(saveButton, Ui.Button("取消",delegate{DialogResult=DialogResult.Cancel;})));
+            var footer=Ui.Row(saveButton,Ui.Button("取消",delegate{DialogResult=DialogResult.Cancel;}));
+            footer.Dock=DockStyle.Bottom;footer.FlowDirection=FlowDirection.RightToLeft;
+            footer.Padding=new Padding(8,8,24,12);Controls.Add(footer);
         }
         Settings Values() {
             var s=new Settings{BaseUrl=url.Text.Trim(),Secret=Files.Protect(key.Text.Trim()),Model=model.Text.Trim(),

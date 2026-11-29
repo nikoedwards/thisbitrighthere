@@ -35,7 +35,7 @@ namespace ThisBit {
         public void SetTime(double t){label.Text="●  录制中   "+TimeSpan.FromSeconds(t).ToString(@"mm\:ss")+"   ·   麦克风开启";}
     }
     public class MainWindow : Form {
-        Settings settings; NotifyIcon tray; Label status,detail; Button record,options,review,retry;
+        Settings settings; NotifyIcon tray; Label status,detail,recent,outputValue,deliveryValue; HistoryView history; Button record,options,review,retry;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
         RecordingLight light; Process capture; Stopwatch watch=new Stopwatch(); Session session;
         string dir,log=""; object sync=new object(); bool busy,closing,mouseDown,dialog;
@@ -44,22 +44,38 @@ namespace ThisBit {
             settings=Settings.Load();Directory.CreateDirectory(settings.Root);
             dir=Directory.GetDirectories(settings.Root).Where(p=>File.Exists(Path.Combine(p,"session.json")))
                 .OrderByDescending(p=>Directory.GetLastWriteTimeUtc(p)).FirstOrDefault();
-            Ui.Style(this,"This Bit Right Here",560,295);MinimumSize=new Size(550,330);
-            var grid=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=1,RowCount=5};
-            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            Controls.Add(grid);
-            grid.Controls.Add(new Label{Text="This Bit Right Here",AutoSize=true,Font=new Font("Segoe UI Semibold",22),Margin=new Padding(0,0,0,6)});
-            status=new Label{Text="就绪",AutoSize=true,Font=new Font(Font,FontStyle.Bold),ForeColor=Ui.Accent};grid.Controls.Add(status);
-            detail=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};grid.Controls.Add(detail);
-            record=Ui.Button("开始录制",()=>Toggle(),true);options=Ui.Button("设置",Configure);
-            review=Ui.Button("预览上次反馈",OpenPreview);retry=Ui.Button("重新处理",()=>Reprocess());
-            grid.Controls.Add(Ui.Row(record,options,review));
-            grid.Controls.Add(Ui.Row(retry,Ui.Button("录制目录",()=>Process.Start("explorer.exe",Media.Quote(settings.Root))),
-                Ui.Button("收起到托盘",Hide)));
+            Ui.Style(this,"This Bit Right Here",900,530);MinimumSize=new Size(760,475);
+            Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
+            var shell=new WorkspaceShell("This Bit Right Here",Icon);Controls.Add(shell);
+            var home=new TableLayoutPanel{ColumnCount=1,RowCount=7,Padding=new Padding(30,26,30,22)};
+            home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));home.RowStyles.Add(new RowStyle(SizeType.Absolute,155));
+            for(int i=0;i<4;i++)home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            home.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            home.Controls.Add(Ui.Heading("录制"),0,0);
+            var card=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=Ui.Side,Padding=new Padding(17,12,17,10)};
+            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.RowStyles.Add(new RowStyle(SizeType.Percent,100));card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            status=new Label{Text="就绪",AutoSize=true,ForeColor=Ui.Accent,Font=new Font(Font,FontStyle.Bold)};
+            detail=new Label{Dock=DockStyle.Fill,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft};
+            record=Ui.Button("开始录制",()=>Toggle(),true);
+            card.Controls.Add(status,0,0);card.Controls.Add(detail,0,1);card.Controls.Add(Ui.Row(record),0,2);
+            home.Controls.Add(card,0,1);
+            var summary=new TableLayoutPanel{ColumnCount=2,RowCount=2,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(0,20,0,4)};
+            summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            outputValue=new Label{AutoSize=true};deliveryValue=new Label{AutoSize=true};
+            summary.Controls.Add(new Label{AutoSize=true,Text="输出内容",ForeColor=Ui.Muted},0,0);
+            summary.Controls.Add(new Label{AutoSize=true,Text="完成后",ForeColor=Ui.Muted},1,0);
+            summary.Controls.Add(outputValue,0,1);summary.Controls.Add(deliveryValue,1,1);home.Controls.Add(summary,0,2);
+            home.Controls.Add(new Label{Text="最近一次录制",AutoSize=true,Font=new Font(Font,FontStyle.Bold),Margin=new Padding(0,20,0,6)},0,3);
+            recent=new Label{AutoSize=true,ForeColor=Ui.Muted,Margin=new Padding(0,3,0,7)};home.Controls.Add(recent,0,4);
+            review=Ui.Button("预览反馈",OpenPreview);retry=Ui.Button("重新处理",()=>Reprocess());
+            home.Controls.Add(Ui.Row(review,retry,Ui.Button("打开录制目录",()=>Process.Start("explorer.exe",Media.Quote(settings.Root)))),0,5);
+            shell.Page("首页",home,"\uE80F");
+            history=new HistoryView(path=>OpenPreview(path),path=>Reprocess(path));
+            shell.Page("历史记录",history,"\uE81C",()=>history.Reload(settings.Root));
+            options=shell.Footer("设置",Configure);
             var menu=new ContextMenuStrip();menu.Items.Add("打开",null,delegate{OpenHome();});menu.Items.Add("开始 / 停止录制",null,delegate{Toggle();});
             menu.Items.Add("设置",null,delegate{Configure();});menu.Items.Add("退出",null,delegate{if(busy||capture!=null){OpenHome();return;}closing=true;Close();});
-            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray=new NotifyIcon{Icon=Icon,Text="This Bit Right Here",Visible=true,ContextMenuStrip=menu};
             tray.DoubleClick+=delegate{OpenHome();};
             timer.Tick+=delegate{Tick();};timer.Start();RefreshHome();
@@ -68,13 +84,16 @@ namespace ThisBit {
         void RefreshHome() {
             record.Enabled=!busy;options.Enabled=!busy && capture==null;review.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"feedback.md"));
             retry.Enabled=options.Enabled && dir!=null;
-            detail.Text="按 "+settings.Hotkey+" 开始，指着屏幕讲解，再按一次结束。\n"+
-                (dir==null ? "首次使用请在设置中配置录音设备和转写服务。" : "最近录制  "+Path.GetFileName(dir));
+            detail.Text="按 "+settings.Hotkey+" 开始录制，再按一次结束。";
+            outputValue.Text=Settings.OutputNames[settings.Output];deliveryValue.Text=Settings.DeliveryNames[settings.Delivery];
+            recent.Text=dir==null || !Directory.Exists(dir) ? "还没有录制记录" : Directory.GetCreationTime(dir).ToString("yyyy-MM-dd  HH:mm:ss")+"   ·   "+
+                (File.Exists(Path.Combine(dir,"feedback.md")) ? "反馈已生成" : "等待处理");
+            history.SetAvailable(options.Enabled);
         }
         void Status(string value){status.Text=value;tray.Text=value.Length>45 ? value.Substring(0,45) : "This Bit · "+value;}
         void BackgroundStatus(string value){if(!IsDisposed) BeginInvoke((Action)(()=>Status(value)));}
         void Notice(string value){Status(value);tray.ShowBalloonTip(3500,"This Bit Right Here",value,ToolTipIcon.Info);}
-        void OpenHome(){Show();WindowState=FormWindowState.Normal;Activate();}
+        void OpenHome(){Show();WindowState=FormWindowState.Normal;Activate();if(history.Visible)history.Reload(settings.Root);}
         void Configure() { Configure(false); }
         bool Configure(bool resolveMissingKey) {
             if(busy || capture!=null || dialog)return false;dialog=true;
@@ -164,17 +183,19 @@ namespace ThisBit {
             if(session!=null && dir!=null && session.State!="ready"){session.State="pending";session.Save(dir);}
             OpenHome();Status("未完成 · 可更改设置后重新处理");Ui.Error(e);
         }
-        async void Reprocess(){
-            if(busy || capture!=null || dialog || dir==null)return;
-            if(settings.Output!=2 && !File.Exists(Path.Combine(dir,"transcript.json")) && Speech.MissingOpenAIKey(settings)) {
+        void Reprocess(){ Reprocess(dir); }
+        async void Reprocess(string path){
+            if(busy || capture!=null || dialog || path==null)return;
+            if(settings.Output!=2 && !File.Exists(Path.Combine(path,"transcript.json")) && Speech.MissingOpenAIKey(settings)) {
                 OpenHome();Status("录像已保存 · 配置后继续处理");
                 if(!Configure(true)) return;
             }
             busy=true;RefreshHome();
-            try {session=Session.Load(dir);session.Output=settings.Output;target=recentCodex;await ProcessAndDeliver();}
-            catch(Exception e){Failed(e);}finally{busy=false;RefreshHome();}
+            try {var selected=Session.Load(path);selected.Output=settings.Output;target=recentCodex;await ProcessAndDeliver(path,selected);}
+            catch(Exception e){OpenHome();Status("未完成 · 可重新处理");Ui.Error(e);}finally{busy=false;RefreshHome();if(history.Visible)history.Reload(settings.Root);}
         }
-        async Task ProcessAndDeliver(){
+        Task ProcessAndDeliver(){return ProcessAndDeliver(dir,session);}
+        async Task ProcessAndDeliver(string dir,Session session){
             await Task.Run(()=>Feedback.Process(dir,session,settings,BackgroundStatus));
             if(settings.Delivery==1){using(var p=new Preview(dir)){p.ShowDialog();}Notice("反馈已保存");return;}
             Copy(dir,session);
@@ -190,7 +211,8 @@ namespace ThisBit {
             return data;
         }
         public static void Copy(string path,Session s) {Clipboard.SetDataObject(ClipboardData(path,s),true,8,80);}
-        void OpenPreview(){
+        void OpenPreview(){OpenPreview(dir);}
+        void OpenPreview(string dir){
             if(busy||dialog||capture!=null||dir==null)return;dialog=true;
             try {using(var form=new Preview(dir))form.ShowDialog(this);}catch(Exception e){Ui.Error(e);}finally{dialog=false;}
         }

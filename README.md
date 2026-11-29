@@ -14,6 +14,12 @@ Point at something on your Windows desktop and say what you want changed. Paste 
 
 The current app UI is in Simplified Chinese. To change the shortcut, choose a preset in **快捷键**, type a single key or a combination, or click **按键录入** and press the keys. Click **保存** to apply it. Single keys include letters, numbers, Space and left/right modifiers. A letter or Space registered as a global shortcut takes over that key while the app is running. This is useful when another app already listens for Right Alt. Closing the main window keeps the app in the tray. Use the tray's **退出** to quit.
 
+## Desktop navigation
+
+Home shows the active shortcut, output format and recent recording. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
+
+![Recording settings](docs/settings.png)
+
 ## What gets delivered
 
 | Output | Clipboard contents |

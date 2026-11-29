@@ -13,6 +13,35 @@ using ThisBit;
 
 class Checks {
     static int checks;
+    static void CheckWorkspacePages(string sample) {
+        using(var settings=new SettingsWindow(new Settings(),null,true)) {
+            settings.Show();Application.DoEvents();
+            var address=settings.Controls.Find("SpeechBaseUrl",true).Single();
+            var section=(Button)settings.Controls.Find("Page录制",true).Single();
+            Check(address.Visible,"missing key opens transcription settings");
+            section.PerformClick();
+            Check(!address.Visible && settings.Controls.Find("ShortcutValue",true).Single().Visible,"settings navigation swaps fields");
+            ((Button)settings.Controls.Find("Page转写服务",true).Single()).PerformClick();
+            Check(address.Visible,"return to service settings");
+        }
+        string other=Path.Combine(sample,"history-test");
+        Directory.CreateDirectory(other);
+        string first=Path.Combine(other,"20240101-older"),second=Path.Combine(other,"20240201-newer");
+        Directory.CreateDirectory(first);Directory.CreateDirectory(second);
+        new Session().Save(first);new Session().Save(second);
+        File.WriteAllText(Path.Combine(first,"feedback.md"),"- [00:00] Older feedback");
+        File.WriteAllBytes(Path.Combine(second,"recording.mp4"),new byte[0]);
+        string opened=null,processed=null;
+        using(var host=new Form())using(var view=new HistoryView(p=>opened=p,p=>processed=p)) {
+            host.Controls.Add(view);view.Dock=DockStyle.Fill;host.Show();view.Reload(other);Application.DoEvents();
+            var list=(ListView)view.Controls.Find("SessionList",true).Single();
+            Check(list.Items.Count==2 && (string)list.Items[0].Tag==second,"history includes old and pending recordings in date order");
+            ((Button)view.Controls.Find("RetrySelected",true).Single()).PerformClick();
+            list.Items[1].Selected=true;Application.DoEvents();
+            ((Button)view.Controls.Find("PreviewSelected",true).Single()).PerformClick();
+            Check(processed==second && opened==first,"history actions target the selected session");
+        }
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window,int message,IntPtr key,IntPtr data);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -310,6 +339,7 @@ class Checks {
                 session.Output=0;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
             }
             using(var window=new Preview(dir))Check(window.Controls.Count>0,"preview loads saved assets");
+            CheckWorkspacePages(dir);
             CheckShortcutEditor();
             Console.WriteLine(checks+" checks passed.");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
