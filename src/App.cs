@@ -190,7 +190,7 @@ namespace ThisBit {
                     if(!String.Equals(settings.Root,next.Root,StringComparison.OrdinalIgnoreCase))
                         dir=Directory.GetDirectories(next.Root).Where(p=>File.Exists(Path.Combine(p,"session.json"))).OrderByDescending(Path.GetFileName).FirstOrDefault();
                     settings=next;expiredMedia=null;cleanupTimer.Interval=15000;saved=true;Status("设置已保存");
-                },resolveMissingKey)) form.ShowDialog(this);
+                },resolveMissingKey)) form.ShowOver(this);
             } catch(Exception e){Ui.Error(e);}
             finally {
                 if(!saved && !Desktop.Bind(Handle,settings.Hotkey,toggle)) Status("快捷键冲突，请到设置改键。");

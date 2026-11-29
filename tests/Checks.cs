@@ -423,6 +423,7 @@ class Checks {
                 Check(copy.Visible && copy.Enabled && edit.Visible && edit.Enabled &&
                     (insight.PointToScreen(Point.Empty).Y<copy.PointToScreen(Point.Empty).Y)==first,"both handoff actions available in layout "+(first?"B":"A"));
                 Snapshot(window,first?"insights":"workbench");
+                if(!first)CheckSettingsLayers(window);
                 foreach(float factor in new[]{1f,1.25f,1.2f}){
                     if(factor!=1)window.Scale(new SizeF(factor,factor));window.PerformLayout();Application.DoEvents();
                     Check(window.RectangleToScreen(window.ClientRectangle).Contains(copy.RectangleToScreen(copy.ClientRectangle)) &&
@@ -434,6 +435,33 @@ class Checks {
         using(var settings=new SettingsWindow(new Settings{Root=root})){
             settings.Show();((Button)settings.Controls.Find("Page个性化",true).Single()).PerformClick();Application.DoEvents();
             Snapshot(settings,"settings");
+        }
+    }
+    static void CheckSettingsLayers(Form home){
+        for(int i=0;i<2;i++){
+            bool separated=false;
+            using(var settings=new SettingsWindow(new Settings()))
+            using(var tick=new System.Windows.Forms.Timer{Interval=200}){
+                tick.Tick+=delegate{
+                    tick.Stop();
+                    var shade=settings.Owner;
+                    separated=shade!=null && shade.Name=="SettingsBackdrop" && shade.Owner==home &&
+                        shade.Bounds==home.Bounds && shade.Visible && shade.Opacity<.5 && shade.Opacity>.2 &&
+                        settings.Visible && home.Bounds.Contains(settings.Bounds);
+                    var folder=Environment.GetEnvironmentVariable("ONEGO_TEST_SCREENS");
+                    if(i==0 && separated && !String.IsNullOrEmpty(folder)){
+                        var box=home.RectangleToScreen(home.ClientRectangle);
+                        using(var bitmap=new Bitmap(box.Width,box.Height)){
+                            using(var g=Graphics.FromImage(bitmap))g.CopyFromScreen(box.Location,Point.Empty,box.Size);
+                            bitmap.Save(Path.Combine(folder,"settings-layer.png"),System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                    settings.Close();
+                };
+                tick.Start();settings.ShowOver(home);
+            }
+            Check(separated && home.Enabled && home.OwnedForms.All(f=>f.Name!="SettingsBackdrop"),
+                "settings opens above an owner-sized dimmer and releases it on close");
         }
     }
     static void Snapshot(Form window,string name){

@@ -22,7 +22,7 @@ namespace ThisBit {
                 path.CloseFigure();
                 var fill=Enabled ? BackColor : Ui.Side;
                 if(Enabled && ClientRectangle.Contains(PointToClient(Cursor.Position)))
-                    fill=ControlPaint.Dark(fill,.05f);
+                    fill=Color.FromArgb(fill.R*95/100,fill.G*95/100,fill.B*95/100);
                 e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
                 using(var brush=new SolidBrush(fill))e.Graphics.FillPath(brush,path);
                 if(Outline)using(var pen=new Pen(Ui.Line))e.Graphics.DrawPath(pen,path);

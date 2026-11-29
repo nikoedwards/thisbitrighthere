@@ -29,6 +29,47 @@ namespace ThisBit {
         }
     }
     public class SettingsWindow : WorkspaceForm {
+        internal DialogResult ShowOver(Form owner){
+            if(!owner.Visible || owner.WindowState==FormWindowState.Minimized)return ShowDialog(owner);
+            // The dimmer owns the modal, which keeps it below Settings even after Alt+Tab.
+            using(var backdrop=new SettingsBackdrop(owner)){
+                backdrop.Show(owner);
+                StartPosition=FormStartPosition.CenterParent;
+                return ShowDialog(backdrop);
+            }
+        }
+        sealed class SettingsBackdrop : Form {
+            readonly Form host;
+            public SettingsBackdrop(Form host){
+                this.host=host;Name="SettingsBackdrop";
+                FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
+                BackColor=System.Drawing.Color.FromArgb(20,29,46);Opacity=.31;
+                Follow(null,EventArgs.Empty);
+                host.LocationChanged+=Follow;host.SizeChanged+=Follow;host.RegionChanged+=Follow;
+            }
+            protected override bool ShowWithoutActivation {get{return true;}}
+            protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x08000080;return p;}}
+            void Follow(object sender,EventArgs e){
+                Bounds=host.Bounds;
+                Region=host.Region==null?null:host.Region.Clone();
+            }
+            protected override void Dispose(bool disposing){
+                if(disposing){host.LocationChanged-=Follow;host.SizeChanged-=Follow;host.RegionChanged-=Follow;}
+                base.Dispose(disposing);
+            }
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            base.OnPaint(e);
+            if(WindowState!=FormWindowState.Normal || ClientSize.Width<32 || ClientSize.Height<32)return;
+            using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
+                int w=ClientSize.Width-1,h=ClientSize.Height-1,d=Math.Max(10,Padding.Left*4);
+                path.AddArc(0,0,d,d,180,90);path.AddArc(w-d,0,d,d,270,90);
+                path.AddArc(w-d,h-d,d,d,0,90);path.AddArc(0,h-d,d,d,90,90);path.CloseFigure();
+                using(var edge=new Pen(System.Drawing.Color.FromArgb(153,165,182))){
+                    e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;e.Graphics.DrawPath(edge,path);
+                }
+            }
+        }
         TextBox url=new TextBox(),key=new TextBox{UseSystemPasswordChar=true},model=new TextBox(),root=new TextBox();
         readonly ShortcutEditor shortcut;
         readonly TextBox prompt=new TextBox{Name="AgentPrompt",Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,Height=104};

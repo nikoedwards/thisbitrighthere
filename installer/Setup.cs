@@ -40,7 +40,7 @@ class Setup {
                 dynamic oldShortcut=shell.CreateShortcut(oldLink);
                 if(String.Equals((string)oldShortcut.TargetPath,app,StringComparison.OrdinalIgnoreCase))File.Delete(oldLink);
             }
-            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.5.0");
+            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.5.1");
                 k.SetValue("DisplayIcon",app);k.SetValue("UninstallString","\""+setup+"\" /uninstall");}
             if(!silent)Process.Start(app);return 0;
         }catch(Exception e){if(!silent)MessageBox.Show(e.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
