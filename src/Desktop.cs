@@ -25,23 +25,32 @@ namespace ThisBit {
         delegate IntPtr Hook(int code,IntPtr message,IntPtr data);
         static Hook handler;
         static IntPtr hook;
-        static bool held, chord;
+        static Keys held;
+        static bool chord;
         public static void Unbind(IntPtr window) {
             UnregisterHotKey(window,1);
             if(hook!=IntPtr.Zero) { UnhookWindowsHookEx(hook); hook=IntPtr.Zero; }
-            held=false; chord=false;
+            held=Keys.None; chord=false;
         }
         public static bool Bind(IntPtr window,string key,Action toggle) {
             Unbind(window);
-            if (key=="RightAlt") {
+            Keys modifier=ModifierKey.FromName(key);
+            if (modifier!=Keys.None) {
+                int lastControlDown=-1;
                 handler=delegate(int code,IntPtr message,IntPtr data) {
                     if (code>=0) {
-                        int vk=Marshal.ReadInt32(data);
+                        var vk=(Keys)Marshal.ReadInt32(data);
                         bool down=message.ToInt32()==0x100 || message.ToInt32()==0x104;
-                        if(vk==0xA5) {
-                            if(down && !held) { held=true; chord=false; }
-                            else if(!down && held) { held=false; if(!chord) toggle(); }
-                        } else if(held && down) chord=true;
+                        int timestamp=Marshal.ReadInt32(data,12);
+                        if(vk==Keys.LControlKey) lastControlDown=down ? timestamp : -1;
+                        if(down && held==Keys.None && ModifierKey.Matches(modifier,vk)) {
+                            held=vk;
+                            // On AltGr layouts Windows prefixes right Alt with a synthetic left Ctrl.
+                            bool altGr=vk==Keys.RMenu && lastControlDown==timestamp;
+                            chord=ModifierKey.Names.Keys.Any(k=>k!=vk && k!=Keys.Menu && k!=Keys.ControlKey &&
+                                k!=Keys.ShiftKey && !(altGr && k==Keys.LControlKey) && (GetAsyncKeyState((int)k)&0x8000)!=0);
+                        } else if(down && held!=Keys.None && vk!=held) chord=true;
+                        else if(!down && vk==held) { held=Keys.None; if(!chord) toggle(); }
                     }
                     return CallNextHookEx(hook,code,message,data);
                 };

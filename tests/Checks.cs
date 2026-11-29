@@ -15,6 +15,72 @@ class Checks {
     static int checks;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool PostMessage(IntPtr window,int message,IntPtr key,IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr pid);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool AttachThreadInput(uint a,uint b,bool attach);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr h);
+
+    sealed class HotkeyProbe : Form {
+        public int Hits;
+        public void FocusForInput() {
+            uint current=GetCurrentThreadId(), active=GetWindowThreadProcessId(GetForegroundWindow(),IntPtr.Zero);
+            bool attached=active!=current && AttachThreadInput(current,active,true);
+            try { SetForegroundWindow(Handle); Activate(); }
+            finally { if(attached)AttachThreadInput(current,active,false); }
+            Application.DoEvents();
+        }
+        protected override void WndProc(ref Message m) {
+            if(m.Msg==0x0312) Hits++;
+            base.WndProc(ref m);
+        }
+        public void Press(Keys key,bool release) {
+            if(GetForegroundWindow()!=Handle)throw new Exception("Test window lost focus");
+            uint flags=key==Keys.RControlKey ? 1u : 0u;
+            keybd_event((byte)key,0,flags|(release?2u:0u),UIntPtr.Zero);
+            for(int i=0;i<5;i++){Application.DoEvents();System.Threading.Thread.Sleep(5);}
+        }
+    }
+    static void CheckLiveSingleKeys() {
+        using(var probe=new HotkeyProbe()) {
+            probe.Show();probe.Activate();Application.DoEvents();
+            try {
+                foreach(var pair in new Dictionary<string,Keys>{{"X",Keys.X},{"7",Keys.D7},{"RightCtrl",Keys.RControlKey},{"LeftShift",Keys.LShiftKey}}) {
+                    using(var settings=new SettingsWindow(new Settings(),next=>{
+                        Check(Desktop.Bind(probe.Handle,next.Hotkey,()=>probe.Hits++),"bind saved single "+next.Hotkey);
+                    })) {
+                        settings.Show(probe);
+                        ((ComboBox)settings.Controls.Find("ShortcutValue",true).Single()).Text=pair.Key;
+                        ((Button)settings.Controls.Find("SaveSettings",true).Single()).PerformClick();
+                        Check(settings.Result.Hotkey==pair.Key,"save single "+pair.Key);
+                    }
+                    probe.FocusForInput();probe.Hits=0;
+                    probe.Press(pair.Value,false);probe.Press(pair.Value,false);probe.Press(pair.Value,true);
+                    Check(probe.Hits==1,"one global toggle per press including repeat: "+pair.Key);
+                    if(pair.Value==Keys.RControlKey || pair.Value==Keys.LShiftKey) {
+                        probe.Press(pair.Value,false);probe.Press(Keys.F23,false);probe.Press(Keys.F23,true);probe.Press(pair.Value,true);
+                        Check(probe.Hits==1,"using modifier in a chord does not trigger: "+pair.Key);
+                    }
+                    Desktop.Unbind(probe.Handle);
+                }
+            } finally { Desktop.Unbind(probe.Handle); }
+        }
+    }
+
+    static void CaptureSingle(Button capture,ComboBox entry,Keys vk,int data,string expected) {
+        capture.PerformClick();
+        PostMessage(capture.Handle,0x100,(IntPtr)vk,(IntPtr)data);
+        PostMessage(capture.Handle,0x101,(IntPtr)vk,(IntPtr)data);
+        Application.DoEvents();
+        Check(entry.Text==expected,"single key capture: "+expected);
+    }
 
     static void CheckShortcutEditor() {
         using(var hotkeyOwner=new Form())
@@ -31,6 +97,7 @@ class Checks {
                 Check(entry.Text=="Ctrl+Shift+F8","choose a hotkey from the dropdown");
                 capture.PerformClick();
                 PostMessage(capture.Handle,0x100,(IntPtr)Keys.F23,IntPtr.Zero);
+                PostMessage(capture.Handle,0x101,(IntPtr)Keys.F23,IntPtr.Zero);
                 Application.DoEvents();
                 Check(entry.Text=="F23","capture function key in the actual settings window");
                 capture.PerformClick();
@@ -38,6 +105,14 @@ class Checks {
                 PostMessage(capture.Handle,0x105,(IntPtr)Keys.Menu,(IntPtr)(1<<24));
                 Application.DoEvents();
                 Check(entry.Text=="RightAlt","capture standalone right Alt on release");
+                CaptureSingle(capture,entry,Keys.X,0,"X");
+                CaptureSingle(capture,entry,Keys.D7,0,"7");
+                CaptureSingle(capture,entry,Keys.Space,0,"Space");
+                CaptureSingle(capture,entry,Keys.ControlKey,0,"LeftCtrl");
+                CaptureSingle(capture,entry,Keys.ControlKey,1<<24,"RightCtrl");
+                CaptureSingle(capture,entry,Keys.Menu,0,"LeftAlt");
+                CaptureSingle(capture,entry,Keys.ShiftKey,0x2a<<16,"LeftShift");
+                CaptureSingle(capture,entry,Keys.ShiftKey,0x36<<16,"RightShift");
                 entry.Text=" ctrl + alt + 1 ";
                 ((Button)window.Controls.Find("SaveSettings",true).Single()).PerformClick();
                 var expected=Keys.Control|Keys.Alt|Keys.D1;
@@ -110,6 +185,7 @@ class Checks {
     }
     [STAThread] static int Main(string[] args) {
         try {
+            if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
             if(args.Length==2 && args[0]=="--benchmark") {
                 string original=Path.GetFullPath(args[1]);
                 foreach(int seconds in new[]{15,60,180}) {
