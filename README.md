@@ -12,6 +12,10 @@ Point at something on your Windows desktop and say what you want changed. Paste 
 2. Open **设置** (Settings). Click **下载 FFmpeg** if needed. The app can also use a Windows FFmpeg 7.1+ build on PATH with DirectShow, GDI capture, libx264 and AAC. Set your transcription service's **Base URL**, **API Key**, and **model**. For OpenAI, the defaults are `https://api.openai.com/v1` and `whisper-1`. The connection test submits one second of generated silence. **仅视频** (video only) works without a transcription service.
 3. Tap **Right Alt**, point and speak, then tap it again. Wait for the copied notification and paste into an existing **local** Codex or Claude Code conversation. The agent can open the absolute image paths. If its workspace restricts access, select a folder inside that project as the session directory before recording.
 
+Press **Esc** during recording to discard that take. The previous handoff and clipboard are preserved. If another application owns Esc, use **取消本次录制** in the tray menu. If Esc is also your start shortcut, press it again to cancel, or use the tray's start/stop command to finish and save.
+
+The floating recorder at the bottom of the active screen shows the microphone level and elapsed time. Click **×** to cancel or **✓** to finish. Processing progress appears in the same spot, followed by a result card with preview, copy and dismiss controls. The card closes automatically after about ten seconds and stays open while hovered.
+
 The current app UI is in Simplified Chinese. To change the shortcut, choose a preset in **快捷键**, type a single key or a combination, or click **按键录入** and press the keys. Click **保存** to apply it. Single keys include letters, numbers, Space and left/right modifiers. A letter or Space registered as a global shortcut takes over that key while the app is running. This is useful when another app already listens for Right Alt. Closing the main window keeps the app in the tray. Use the tray's **退出** to quit.
 
 ## Desktop navigation

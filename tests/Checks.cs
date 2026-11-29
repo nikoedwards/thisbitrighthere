@@ -103,10 +103,76 @@ class Checks {
             base.WndProc(ref m);
         }
         public void Press(Keys key,bool release) {
-            if(GetForegroundWindow()!=Handle)throw new Exception("Test window lost focus");
+            if(GetForegroundWindow()!=Handle)throw new Exception("Test window lost focus before "+key+(release?" up":" down")+"; active form="+(ActiveForm==null?"none":ActiveForm.Text));
             uint flags=key==Keys.RControlKey ? 1u : 0u;
             keybd_event((byte)key,0,flags|(release?2u:0u),UIntPtr.Zero);
             for(int i=0;i<5;i++){Application.DoEvents();System.Threading.Thread.Sleep(5);}
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+    static void WaitFor(Func<bool> ready,string description) {
+        var timer=Stopwatch.StartNew();
+        while(!ready()){
+            if(timer.ElapsedMilliseconds>12000)throw new Exception("Timed out: "+description);
+            Application.DoEvents();System.Threading.Thread.Sleep(15);
+        }
+    }
+    static CapturePopup Popup(string title) {
+        return Application.OpenForms.OfType<CapturePopup>().FirstOrDefault(p=>p.Text==title);
+    }
+    static void CheckCaptureWorkflow() {
+        var root=Path.Combine(Path.GetTempPath(),"ThisBit-Cancel-"+Guid.NewGuid().ToString("N"));
+        var previous=Path.Combine(root,"previous");Directory.CreateDirectory(previous);
+        new Session{State="ready",Output=2}.Save(previous);
+        var settings=new Settings{Root=root,Hotkey="F21",Output=2,Delivery=1};
+        int captures=0;
+        using(var gate=new System.Threading.ManualResetEventSlim(false))
+        using(var window=new MainWindow(settings,()=>{gate.Wait();return new List<string>{"fixture"};},(file,mic,log)=>{
+            captures++;
+            return Media.Start("-y -loglevel error -re -f lavfi -i color=green:s=160x120:r=15 -f lavfi -i sine=frequency=350 "+
+                "-t 20 -c:v libx264 -preset ultrafast -g 10 -threads 1 -pix_fmt yuv420p -c:a aac -flush_packets 1 -movflags +frag_keyframe+empty_moov "+Media.Quote(file),log);
+        }))
+        using(var probe=new HotkeyProbe()) {
+            window.Show();probe.Show();probe.FocusForInput();
+            uint clipboard=GetClipboardSequenceNumber();
+            var record=(Button)window.Controls.Find("ToggleRecording",true).Single();
+            record.PerformClick();WaitFor(()=>Popup("正在连接麦克风…")!=null,"connection popup");probe.FocusForInput();
+            probe.Press(Keys.Escape,false);probe.Press(Keys.Escape,true);gate.Set();
+            WaitFor(()=>Popup("已取消本次录制")!=null && record.Enabled,"cancel during startup");
+            Check(captures==0 && Directory.GetDirectories(root).Length==1,"Esc during startup cancels before capture");
+            for(int take=0;take<3;take++){
+                // Start via the global hotkey from the same foreground window each time.
+                probe.FocusForInput();probe.Press(Keys.F21,false);probe.Press(Keys.F21,true);
+                WaitFor(()=>Popup("正在录制")!=null,"recording pill");var pill=Popup("正在录制");
+                Check(GetForegroundWindow()==probe.Handle,"recording pill preserves foreground focus");
+                if(take==0){Check(pill.Controls.Find("取消录制 (Esc)",true).Length==1,"Esc registered for the active take");probe.Press(Keys.Escape,false);probe.Press(Keys.Escape,true);}
+                else if(take==1)((Button)pill.Controls.Find("取消录制 (Esc)",true).Single()).PerformClick();
+                else {
+                    WaitFor(()=>Directory.GetFiles(root,"recording.mp4",SearchOption.AllDirectories)
+                        .Any(f=>new FileInfo(f).Length>100),"synthetic recording");
+                    using(var closePreview=new System.Windows.Forms.Timer{Interval=100}){
+                        closePreview.Tick+=delegate{
+                            var preview=Application.OpenForms.OfType<Preview>().FirstOrDefault();
+                            if(preview!=null){closePreview.Stop();preview.DialogResult=DialogResult.Cancel;preview.Close();}
+                        };
+                        closePreview.Start();((Button)pill.Controls.Find("完成录制",true).Single()).PerformClick();
+                        WaitFor(()=>Popup("反馈已保存")!=null,"result card");
+                    }
+                    var result=Popup("反馈已保存");
+                    Check(result.Controls.Find("预览结果",true).Length==1 && result.Controls.Find("复制给 agent",true).Length==1,
+                        "finished recording offers preview and copy on the result card");
+                    ((Button)result.Controls.Find("关闭提示",true).Single()).PerformClick();
+                    Check(Popup("反馈已保存")==null && Directory.GetFiles(root,"feedback.md",SearchOption.AllDirectories).Length==1,
+                        "dismissing the card preserves the completed handoff");
+                    break;
+                }
+                WaitFor(()=>Popup("已取消本次录制")!=null && record.Enabled,"discard completed");
+                Check(Directory.GetDirectories(root).SequenceEqual(new[]{previous}) && clipboard==GetClipboardSequenceNumber(),
+                    "discard preserves prior session and clipboard");
+                Check(Desktop.RegisterHotKey(probe.Handle,8,0x4000,(uint)Keys.Escape),"Esc is available again when idle");
+                Desktop.UnregisterHotKey(probe.Handle,8);
+            }
         }
     }
     static void CheckLiveSingleKeys() {
@@ -248,6 +314,15 @@ class Checks {
     [STAThread] static int Main(string[] args) {
         try {
             if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
+            if(args.Contains("--capture-workflow")) {
+                Exception failure=null;
+                EventHandler run=null;run=delegate{
+                    Application.Idle-=run;
+                    try{CheckCaptureWorkflow();}catch(Exception e){failure=e;}finally{Application.ExitThread();}
+                };
+                Application.Idle+=run;Application.Run();if(failure!=null)throw failure;
+                return 0;
+            }
             try {
                 Speech.Check(new Settings()).GetAwaiter().GetResult();
                 throw new Exception("Expected a local missing-key error");

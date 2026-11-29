@@ -77,7 +77,9 @@ namespace ThisBit {
                 "-thread_queue_size 128 -f gdigrab -framerate 15 -draw_mouse 1 -i desktop " +
                 "-thread_queue_size 256 -f dshow -audio_buffer_size 100 -i " + Quote("audio=" + mic) +
                 " -map 0:v -map 1:a -vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v libx264 -preset ultrafast -crf 19 -threads 4 -pix_fmt yuv420p " +
-                "-af aresample=async=1:first_pts=0 -c:a aac -ac 1 -ar 44100 -b:a 96k -movflags +frag_keyframe+empty_moov+default_base_moof -g 15 " + Quote(file);
+                "-af \"aresample=async=1:first_pts=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"+
+                "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file='pipe\\:2':direct=1\" "+
+                "-c:a aac -ac 1 -ar 44100 -b:a 96k -movflags +frag_keyframe+empty_moov+default_base_moof -g 15 " + Quote(file);
             return Start(args, events);
         }
         public static double Duration(string video) {

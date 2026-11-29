@@ -1,11 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -23,25 +23,22 @@ namespace ThisBit {
             }
         }
     }
-    class RecordingLight : Form {
-        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h,uint affinity);
-        readonly Label label=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White};
-        protected override bool ShowWithoutActivation { get{return true;} }
-        protected override CreateParams CreateParams { get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x80|0x20;return p;} }
-        public RecordingLight(){FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;BackColor=Ui.Ink;
-            Size=new Size(204,34);StartPosition=FormStartPosition.Manual;
-            var screen=Screen.FromPoint(Cursor.Position).WorkingArea;Location=new Point(screen.Right-Width-16,screen.Top+16);
-            Controls.Add(label);SetWindowDisplayAffinity(Handle,0x11);SetTime(0);}
-        public void SetTime(double t){label.Text="●  录制中   "+TimeSpan.FromSeconds(t).ToString(@"mm\:ss")+"   ·   麦克风开启";}
-    }
     public class MainWindow : WorkspaceForm {
         Settings settings; NotifyIcon tray; Label status,detail; HandoffView handoff; HistoryView history; Button record,options,review,retry,copy;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
-        RecordingLight light; Process capture; Stopwatch watch=new Stopwatch(); Session session;
-        string dir,log=""; object sync=new object(); bool busy,closing,mouseDown,dialog;
+        CapturePopup popup; Screen recordingScreen; volatile float micLevel;
+        Process capture; Stopwatch watch=new Stopwatch(); Session session;
+        string dir,recordingDir,log=""; object sync=new object(); bool busy,closing,mouseDown,dialog;
+        bool starting,cancelRequested,escapeRegistered;
+        readonly ToolStripMenuItem cancelItem=new ToolStripMenuItem("取消本次录制"){Enabled=false};
+        const int EscapeId=2;
         double offset=double.NaN; IntPtr recentCodex,target;
-        public MainWindow() {
-            settings=Settings.Load();Directory.CreateDirectory(settings.Root);
+        readonly Func<List<string>> microphones;
+        readonly Func<string,string,Action<string>,Process> startCapture;
+        public MainWindow() : this(Settings.Load(),Media.Microphones,Media.Capture) {}
+        internal MainWindow(Settings settings,Func<List<string>> microphones,Func<string,string,Action<string>,Process> startCapture) {
+            this.settings=settings;this.microphones=microphones;this.startCapture=startCapture;
+            Directory.CreateDirectory(settings.Root);
             dir=Directory.GetDirectories(settings.Root).Where(p=>File.Exists(Path.Combine(p,"session.json")))
                 .OrderByDescending(p=>Directory.GetLastWriteTimeUtc(p)).FirstOrDefault();
             Ui.Style(this,"This Bit Right Here",900,530);MinimumSize=new Size(760,475);
@@ -58,6 +55,7 @@ namespace ThisBit {
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.Controls.Add(Ui.Heading("录制工作台"),0,0);
             record=Ui.Button("开始录制",()=>Toggle(),true);
+            record.Name="ToggleRecording";
             record.Anchor=AnchorStyles.Right;header.Controls.Add(record,1,0);home.Controls.Add(header,0,0);
             detail=new Label{AutoSize=true,ForeColor=Ui.Muted,Margin=new Padding(0,0,0,22)};
             home.Controls.Add(detail,0,1);
@@ -76,6 +74,7 @@ namespace ThisBit {
             shell.Page("历史记录",history,"\uE81C",()=>history.Reload(settings.Root));
             options=shell.Footer("设置",Configure);
             var menu=new ContextMenuStrip();menu.Items.Add("打开",null,delegate{OpenHome();});menu.Items.Add("开始 / 停止录制",null,delegate{Toggle();});
+            cancelItem.Click+=delegate{CancelRecording();};menu.Items.Add(cancelItem);
             menu.Items.Add("设置",null,delegate{Configure();});menu.Items.Add("退出",null,delegate{if(busy||capture!=null){OpenHome();return;}closing=true;Close();});
             tray=new NotifyIcon{Icon=Icon,Text="This Bit Right Here",Visible=true,ContextMenuStrip=menu};
             tray.DoubleClick+=delegate{OpenHome();};
@@ -91,7 +90,14 @@ namespace ThisBit {
             history.SetAvailable(options.Enabled);
         }
         void Status(string value){status.Text=value;tray.Text=value.Length>45 ? value.Substring(0,45) : "This Bit · "+value;}
-        void BackgroundStatus(string value){if(!IsDisposed) BeginInvoke((Action)(()=>Status(value)));}
+        void BackgroundStatus(string value){if(!IsDisposed) BeginInvoke((Action)(()=>{Status(value);if(popup!=null)popup.ProgressText(value);}));}
+        void ShowPopup(CapturePopup next) {
+            if(popup!=null && !popup.IsDisposed)popup.Close();
+            popup=next;if(next!=null)next.Show();
+        }
+        void Canceled() {
+            Status("已取消本次录制");ShowPopup(CapturePopup.Progress(recordingScreen,"已取消本次录制",1600));
+        }
         void Notice(string value){Status(value);tray.ShowBalloonTip(3500,"This Bit Right Here",value,ToolTipIcon.Info);}
         void OpenHome(){Show();WindowState=FormWindowState.Normal;Activate();if(history.Visible)history.Reload(settings.Root);}
         void Configure() { Configure(false); }
@@ -115,16 +121,42 @@ namespace ThisBit {
             }
             return saved;
         }
-        protected override void WndProc(ref Message m){if(m.Msg==0x0312 && m.WParam.ToInt32()==1){BeginInvoke((Action)Toggle);return;}base.WndProc(ref m);}
+        bool EscapeStartsRecording {
+            get {return String.Equals(settings.Hotkey,"Escape",StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(settings.Hotkey,"Esc",StringComparison.OrdinalIgnoreCase);}
+        }
+        void ReleaseEscape() {
+            if(escapeRegistered){Desktop.UnregisterHotKey(Handle,EscapeId);escapeRegistered=false;}
+            cancelItem.Enabled=false;
+        }
+        void CancelRecording() {
+            if(starting){cancelRequested=true;return;}
+            if(capture!=null)Stop(true);
+        }
+        protected override void WndProc(ref Message m){
+            if(m.Msg==0x0312){
+                if(m.WParam.ToInt32()==EscapeId){CancelRecording();return;}
+                if(m.WParam.ToInt32()==1){
+                    if(EscapeStartsRecording && (starting || capture!=null))CancelRecording();
+                    else Toggle();
+                    return;
+                }
+            }
+            base.WndProc(ref m);
+        }
         void Tick(){
             if(capture==null){if(!busy){var w=Desktop.CurrentCodex();if(w!=IntPtr.Zero)recentCodex=w;}return;}
             if(busy)return;
             if(capture.HasExited){Stop();return;}
             var bounds=SystemInformation.VirtualScreen;var pt=Cursor.Position;
             bool down=Desktop.MouseDown();double t=watch.Elapsed.TotalSeconds;
+            if(popup!=null && !popup.IsDisposed){
+                popup.Meter(t,micLevel);
+                if(popup.Bounds.Contains(pt)){mouseDown=down;return;}
+            }
             session.Pointer.Add(new Pointer{T=t,X=Math.Max(0,Math.Min(1,(pt.X-bounds.Left)/(double)Math.Max(1,bounds.Width-1))),
                 Y=Math.Max(0,Math.Min(1,(pt.Y-bounds.Top)/(double)Math.Max(1,bounds.Height-1))),Click=down&&!mouseDown});
-            mouseDown=down;if(light!=null)light.SetTime(t);
+            mouseDown=down;
         }
         async void Toggle() {
             if(busy||dialog)return;
@@ -135,23 +167,43 @@ namespace ThisBit {
             if(Media.Exe==null || (!File.Exists(Files.Config) && settings.Output!=2)){
                 OpenHome();Status("请先完成组件和转写设置");Configure();return;
             }
-            busy=true;RefreshHome();
+            busy=true;starting=true;cancelRequested=false;RefreshHome();
             try {
+                recordingScreen=Screen.FromPoint(Cursor.Position);
+                ShowPopup(CapturePopup.Progress(recordingScreen,"正在连接麦克风…"));
+                escapeRegistered=!EscapeStartsRecording && Desktop.RegisterHotKey(Handle,EscapeId,0x4000,(uint)Keys.Escape);
+                cancelItem.Enabled=true;
                 Status("正在连接麦克风…");
-                var devices=await Task.Run(()=>Media.Microphones());
+                var devices=await Task.Run(microphones);
+                if(cancelRequested){Canceled();return;}
                 var mic=settings.Microphone.Length==0 ? devices.FirstOrDefault() : settings.Microphone;
                 if(String.IsNullOrEmpty(mic))throw new IOException("没有可用麦克风。请连接设备并在 Windows 设置中允许桌面应用使用麦克风。");
                 var w=Desktop.CurrentCodex();target=w==IntPtr.Zero ? recentCodex : w;
                 string next=Path.Combine(settings.Root,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6));
-                Directory.CreateDirectory(next);session=new Session{Output=settings.Output};session.Save(next);dir=next;
-                lock(sync){log="";offset=double.NaN;}
+                Directory.CreateDirectory(next);recordingDir=next;session=new Session{Output=settings.Output};session.Save(next);
+                lock(sync){log="";offset=double.NaN;}micLevel=0;
                 Hide();mouseDown=Desktop.MouseDown();watch.Restart();
-                capture=Media.Capture(Path.Combine(dir,"recording.mp4"),mic,OnCaptureLog);
-                light=new RecordingLight();light.Show();record.Text="结束录制";Status("正在录制");
-            }catch(Exception e){OpenHome();Status("录制未开始");Ui.Error(e);}
-            finally{busy=false;RefreshHome();}
+                try{capture=startCapture(Path.Combine(recordingDir,"recording.mp4"),mic,OnCaptureLog);}
+                catch{DiscardFiles(recordingDir);recordingDir=null;throw;}
+                ShowPopup(CapturePopup.Recording(recordingScreen,escapeRegistered || EscapeStartsRecording,CancelRecording,()=>Stop()));
+                record.Text="结束录制";Status("正在录制");
+            }catch(Exception e){if(cancelRequested)Canceled();else {ShowPopup(null);OpenHome();Status("录制未开始");Ui.Error(e);}}
+            finally{starting=false;if(capture==null)ReleaseEscape();busy=false;RefreshHome();if(cancelRequested && capture!=null)Stop(true);}
+        }
+        static void DiscardFiles(string path) {
+            File.Delete(Path.Combine(path,"recording.mp4"));
+            File.Delete(Path.Combine(path,"session.json"));
+            if(!Directory.EnumerateFileSystemEntries(path).Any())Directory.Delete(path);
         }
         void OnCaptureLog(string line){
+            const string meter="lavfi.astats.Overall.RMS_level=";
+            if(line.StartsWith(meter,StringComparison.Ordinal)){
+                double db;
+                micLevel=double.TryParse(line.Substring(meter.Length),System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,out db) ? (float)Math.Max(0,Math.Min(1,(db+60)/60)) : 0;
+                return;
+            }
+            if(line.StartsWith("frame:",StringComparison.Ordinal))return;
             lock(sync){
                 long us;
                 if(line.StartsWith("out_time_us=") && Int64.TryParse(line.Substring(12),out us) && us>0) {
@@ -160,24 +212,38 @@ namespace ThisBit {
                 }else if(!line.Contains("="))log=Media.Tail(log+"\n"+line);
             }
         }
-        async void Stop() {
+        async void Stop(bool discard=false) {
             if(busy||capture==null)return;
             busy=true;var p=capture;capture=null;
-            if(light!=null){light.Close();light.Dispose();light=null;}
-            Status("正在保存录像…");RefreshHome();
+            ReleaseEscape();
+            string path=recordingDir;recordingDir=null;
+            if(!discard)dir=path;
+            ShowPopup(CapturePopup.Progress(recordingScreen,discard ? "正在取消录制…" : "正在保存录像…"));
+            Status(discard ? "正在取消录制…" : "正在保存录像…");RefreshHome();
             try {
                 await Task.Run(()=>{
+                    if(discard){
+                        try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){if(!p.HasExited)throw;}
+                        p.WaitForExit();
+                        DiscardFiles(path);
+                        return;
+                    }
                     if(!p.HasExited){try{p.StandardInput.WriteLine("q");p.StandardInput.Flush();}catch(IOException){}}
                     if(!p.WaitForExit(12000)){p.Kill();p.WaitForExit();throw new IOException("录制组件停止超时，已保留可恢复的录像片段。");}
                     p.WaitForExit();
                     if(p.ExitCode!=0)throw new IOException("录制失败。"+log);
                 });
-                watch.Stop();double skew;lock(sync)skew=double.IsNaN(offset)?0:offset;
+                if(discard){session=null;Canceled();if(history.Visible)history.Reload(settings.Root);return;}
+                double skew;lock(sync)skew=double.IsNaN(offset)?0:offset;
                 foreach(var point in session.Pointer)point.T=Math.Max(0,point.T-skew);
                 session.State="recorded";session.Save(dir);
                 await ProcessAndDeliver();
-            }catch(Exception e){Failed(e);}
-            finally{p.Dispose();busy=false;record.Text="开始录制";RefreshHome();}
+            }catch(Exception e){
+                ShowPopup(null);
+                if(discard){OpenHome();Status("取消录制时清理失败");Ui.Error(new IOException("请检查本次录制目录 "+path+"。 "+e.Message));}
+                else Failed(e);
+            }
+            finally{watch.Stop();p.Dispose();busy=false;record.Text="开始录制";RefreshHome();}
         }
         void Failed(Exception e){
             if(session!=null && dir!=null && session.State!="ready"){session.State="pending";session.Save(dir);}
@@ -191,19 +257,32 @@ namespace ThisBit {
                 if(!Configure(true)) return;
             }
             busy=true;RefreshHome();
+            recordingScreen=Screen.FromPoint(Cursor.Position);ShowPopup(CapturePopup.Progress(recordingScreen,"正在处理录像…"));
             try {var selected=Session.Load(path);selected.Output=settings.Output;target=recentCodex;await ProcessAndDeliver(path,selected);}
-            catch(Exception e){OpenHome();Status("未完成 · 可重新处理");Ui.Error(e);}finally{busy=false;RefreshHome();if(history.Visible)history.Reload(settings.Root);}
+            catch(Exception e){ShowPopup(null);OpenHome();Status("未完成 · 可重新处理");Ui.Error(e);}finally{busy=false;RefreshHome();if(history.Visible)history.Reload(settings.Root);}
         }
         Task ProcessAndDeliver(){return ProcessAndDeliver(dir,session);}
         async Task ProcessAndDeliver(string dir,Session session){
             await Task.Run(()=>Feedback.Process(dir,session,settings,BackgroundStatus));
-            if(settings.Delivery==1){using(var p=new Preview(dir)){p.ShowDialog();}Notice("反馈已保存");return;}
-            Copy(dir,session);
-            if(settings.Delivery==2 && Desktop.IsCodex(target)){
-                Desktop.FocusTarget(target);await Task.Delay(280);
-                if(Desktop.PasteIfEditor(target)){Notice("已填入 Codex 草稿");return;}
+            string message;
+            if(settings.Delivery==1){
+                ShowPopup(null);
+                using(var p=new Preview(dir)){message=p.ShowDialog()==DialogResult.OK ? "反馈已复制" : "反馈已保存";}
+                session=Session.Load(dir);
+            }else{
+                Copy(dir,session);message=settings.Delivery==2 ? "已复制，可粘贴到 Codex" : "反馈已复制";
+                if(settings.Delivery==2 && Desktop.IsCodex(target)){
+                    Desktop.FocusTarget(target);await Task.Delay(280);
+                    if(Desktop.PasteIfEditor(target))message="已填入 Codex 草稿";
+                }
             }
-            Notice(settings.Delivery==2 ? "已复制，请粘贴到 Codex 输入框" : "反馈已复制，可粘贴到现有对话");
+            string summary=Session.Stamp(session.Duration).Substring(0,8)+"   ·   "+
+                (session.Output==2 ? "视频文件" : session.Notes.Count+" 段讲解");
+            Status(message);
+            string excerpt=session.Notes.Select(n=>n.Text).FirstOrDefault(t=>!String.IsNullOrWhiteSpace(t));
+            ShowPopup(CapturePopup.Result(recordingScreen,message,summary,excerpt,()=>OpenPreview(dir),()=>{
+                try{Copy(dir,Session.Load(dir));Status("反馈已复制");}catch(Exception e){Ui.Error(e);}
+            }));
         }
         void CopyLatest() {
             if(dir==null || busy || capture!=null)return;
@@ -225,7 +304,7 @@ namespace ThisBit {
             if(!closing && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}base.OnFormClosing(e);
         }
         protected override void OnFormClosed(FormClosedEventArgs e){
-            timer.Stop();Desktop.Unbind(Handle);tray.Visible=false;tray.Dispose();
+            timer.Stop();ShowPopup(null);ReleaseEscape();Desktop.Unbind(Handle);tray.Visible=false;tray.Dispose();
             if(capture!=null){try{capture.StandardInput.WriteLine("q");capture.StandardInput.Flush();}catch(IOException){}capture.Dispose();}
             base.OnFormClosed(e);
         }
