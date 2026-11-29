@@ -120,7 +120,7 @@ namespace ThisBit {
                 return await Parse(response).ConfigureAwait(false);
         }
         // Preserve the original gaps so timestamps in a combined upload still map to the screen.
-        static AudioPart Combine(List<AudioPart> parts) {
+        internal static AudioPart Combine(List<AudioPart> parts) {
             if(parts.Count==1)return parts[0];
             double start=parts[0].Start,end=parts[parts.Count-1].End;
             byte[] pcm=new byte[(int)Math.Round((end-start)*16000)*2];

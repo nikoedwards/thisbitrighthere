@@ -72,6 +72,7 @@ namespace ThisBit {
                     } finally { File.Delete(wav); }
                     if (segments.Count==0) throw new InvalidDataException("未识别到讲话。可切换为仅视频导出，或检查麦克风后重录。");
                     Files.Write(transcript,segments);
+                    if(WaterPipe.Enabled(settings))File.Delete(Path.Combine(dir,WaterPipe.Checkpoint));
                 }
                 status("选择画面并生成标注…");
                 var scenes=session.Output==0 ? Media.Scenes(video) : new List<double>();

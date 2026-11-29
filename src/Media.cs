@@ -104,8 +104,11 @@ namespace ThisBit {
             var known=new Dictionary<string,string>();
             var groups=frames.GroupBy(f=>(int)Math.Floor(Math.Max(0,Math.Min(f.Time,duration-.15))*15)).OrderBy(g=>g.Key).ToList();
             try {
-                for(int start=0;start<groups.Count;start+=32) {
-                    var batch=groups.Skip(start).Take(32).ToList();int first=batch[0].Key;
+                for(int start=0;start<groups.Count;) {
+                    int end=start+1;
+                    // Seek over long idle stretches instead of decoding them to reach the next selected frame.
+                    while(end<groups.Count && end-start<32 && groups[end].Key-groups[end-1].Key<=15*6)end++;
+                    var batch=groups.GetRange(start,end-start);start=end;int first=batch[0].Key;
                     string filter="fps=15,select='"+String.Join("+",batch.Select(g=>"eq(n,"+(g.Key-first)+")"))+"'";
                     Run("-y -loglevel error -ss "+Num(first/15.0)+" -i "+Quote(video)+" -an -vf "+Quote(filter)+
                         " -fps_mode vfr -frames:v "+batch.Count+" -threads 1 -compression_level 1 "+Quote(Path.Combine(scratch,"%03d.png")));

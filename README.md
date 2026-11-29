@@ -20,6 +20,8 @@ The current app UI is in Simplified Chinese. To change the shortcut, choose a pr
 
 ## Desktop navigation
 
+Water Pipe groups nearby passages and processes up to two batches at a time. The progress indicator shows completed batches and the original passage count. Each batch is saved with the individual timestamps, so **重新处理** resumes after an interruption.
+
 Home pairs a marked frame with its narration from the latest handoff. Copy the brief directly into the current agent chat. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
 
 ![Recent handoff in the recording workbench](docs/workbench.png)

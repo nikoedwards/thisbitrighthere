@@ -35,7 +35,7 @@ class Setup {
             Type shellType=Type.GetTypeFromProgID("WScript.Shell");
             dynamic shell=Activator.CreateInstance(shellType);dynamic shortcut=shell.CreateShortcut(link);
             shortcut.TargetPath=app;shortcut.WorkingDirectory=directory;shortcut.Description=Product;shortcut.Save();
-            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.4.3");
+            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.4.4");
                 k.SetValue("DisplayIcon",app);k.SetValue("UninstallString","\""+setup+"\" /uninstall");}
             if(!silent)Process.Start(app);return 0;
         }catch(Exception e){if(!silent)MessageBox.Show(e.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}

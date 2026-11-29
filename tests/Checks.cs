@@ -320,8 +320,68 @@ class Checks {
         }
         public void Dispose(){listener.Stop();Worker.Wait(2000);}
     }
+    static void WaterPipeBenchmark(string fixture) {
+        string dir=Path.Combine(Path.GetTempPath(),"ThisBit-batch-check-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string video=Path.Combine(dir,"recording.mp4");
+        try{
+            Media.Run("-v error -stream_loop -1 -i "+Media.Quote(fixture)+" -t 36 -c copy "+Media.Quote(video));
+            var session=new Session{Duration=Media.Duration(video)};
+            var parts=new List<AudioPart>();
+            for(int i=0;i<18;i++){
+                parts.Add(new AudioPart{Start=i*2,End=i*2+1,Wave=new byte[32044]});
+                session.Pointer.Add(new Pointer{T=i*2+.5,X=.3,Y=.5,Click=true});
+            }
+            var selected=WaterPipe.SelectFrames(parts,session);
+            var batches=WaterPipe.Batches(parts,selected);
+            int oldFrames=0,calls=0;
+            var timer=Stopwatch.StartNew();
+            foreach(var part in parts){
+                foreach(var frame in selected[part]){
+                    string png=Path.Combine(dir,"old.png");
+                    Media.Render(video,frame,png,session.Duration);
+                    using(var bitmap=new Bitmap(png))using(var jpeg=new MemoryStream())bitmap.Save(jpeg,System.Drawing.Imaging.ImageFormat.Jpeg);
+                    oldFrames++;
+                }
+                System.Threading.Thread.Sleep(150);
+            }
+            long oldMs=timer.ElapsedMilliseconds;timer.Restart();
+            Func<List<AudioPart>,Task<Segment[]>> analyze=batch=>WaterPipe.AnalyzeBatch(batch,video,session.Duration,selected,async (wave,images,prompt)=>{
+                System.Threading.Interlocked.Increment(ref calls);
+                if(!images.Any() || wave.Length<32044)throw new Exception("Missing media");
+                await Task.Delay(150).ConfigureAwait(false);
+                var reversed=Enumerable.Range(1,batch.Count).Reverse().Select(i=>new {id=i,transcript="text "+i,observation="frame"});
+                return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {segments=reversed});
+            });
+            var rows=WaterPipe.RunBatches(batches,video,s=>{},analyze).GetAwaiter().GetResult();
+            long newMs=timer.ElapsedMilliseconds;
+            Check(rows.Select(r=>r.Start).SequenceEqual(parts.Select(p=>p.Start)) && calls==batches.Count && calls<parts.Count,
+                "batched analysis preserves all source time boundaries when replies arrive out of order");
+            WaterPipe.RunBatches(batches,video,s=>{},analyze).GetAwaiter().GetResult();
+            Check(calls==batches.Count,"completed batches resume without another request");
+            File.Delete(Path.Combine(dir,WaterPipe.Checkpoint));
+            try{
+                WaterPipe.RunBatches(batches,video,s=>{},batch=>{
+                    if(batch==batches.Last())throw new IOException("simulated interruption");
+                    return Task.FromResult(batch.Select(p=>new Segment{Start=p.Start,End=p.End,Text="completed"}).ToArray());
+                }).GetAwaiter().GetResult();
+                throw new Exception("Expected interruption");
+            }catch(IOException e){if(e.Message!="simulated interruption")throw;}
+            int retried=0;
+            var resumed=WaterPipe.RunBatches(batches,video,s=>{},batch=>{
+                System.Threading.Interlocked.Increment(ref retried);
+                return Task.FromResult(batch.Select(p=>new Segment{Start=p.Start,End=p.End,Text="resumed"}).ToArray());
+            }).GetAwaiter().GetResult();
+            Check(retried==1 && resumed.Count==parts.Count,"retry after partial failure requests only the missing batch");
+            try{WaterPipe.Decode("{\"segments\":[]}",parts);throw new Exception("Incomplete replies must fail");}
+            catch(InvalidDataException){Check(true,"incomplete model replies cannot silently drop feedback");}
+            Console.WriteLine("Synthetic 36s; mock API 150ms/request; old_ms={0} new_ms={1} old_requests={2} new_requests={3} old_frame_processes={4} new_frame_processes={5}",
+                oldMs,newMs,parts.Count,batches.Count,oldFrames,batches.Count);
+        }finally{Directory.Delete(dir,true);}
+    }
     [STAThread] static int Main(string[] args) {
         try {
+            if(args.Length==2 && args[0]=="--waterpipe-benchmark"){WaterPipeBenchmark(args[1]);return 0;}
             if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
             if(args.Contains("--capture-workflow")) {
                 Exception failure=null;
