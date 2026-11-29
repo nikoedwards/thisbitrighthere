@@ -77,14 +77,22 @@ namespace ThisBit {
         void OpenHome(){Show();WindowState=FormWindowState.Normal;Activate();}
         void Configure() {
             if(busy || capture!=null || dialog)return;dialog=true;
-            try {using(var form=new SettingsWindow(settings)) {
-                if(form.ShowDialog(this)!=DialogResult.OK)return;
-                var previous=settings;
-                try {
-                    if(!Desktop.Bind(Handle,form.Result.Hotkey,()=>BeginInvoke((Action)Toggle)))throw new InvalidOperationException("这个快捷键已被占用。");
-                    Files.Write(Files.Config,form.Result);settings=form.Result;Status("设置已保存");
-                }catch{Desktop.Bind(Handle,previous.Hotkey,()=>BeginInvoke((Action)Toggle));throw;}
-            }}catch(Exception e){Ui.Error(e);}finally{dialog=false;RefreshHome();}
+            Action toggle=()=>BeginInvoke((Action)Toggle);
+            bool saved=false;
+            Desktop.Unbind(Handle);
+            try {
+                using(var form=new SettingsWindow(settings, next=>{
+                    if(!Desktop.Bind(Handle,next.Hotkey,toggle))
+                        throw new InvalidOperationException("这个快捷键已被占用，请选择其他组合再保存。");
+                    try { Files.Write(Files.Config,next); }
+                    catch { Desktop.Unbind(Handle); throw; }
+                    settings=next; saved=true; Status("设置已保存");
+                })) form.ShowDialog(this);
+            } catch(Exception e){Ui.Error(e);}
+            finally {
+                if(!saved && !Desktop.Bind(Handle,settings.Hotkey,toggle)) Status("快捷键冲突，请到设置改键。");
+                dialog=false;RefreshHome();
+            }
         }
         protected override void WndProc(ref Message m){if(m.Msg==0x0312 && m.WParam.ToInt32()==1){BeginInvoke((Action)Toggle);return;}base.WndProc(ref m);}
         void Tick(){

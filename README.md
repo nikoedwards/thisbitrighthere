@@ -12,7 +12,7 @@ Point at something on your Windows desktop and say what you want changed. Paste 
 2. Open **设置** (Settings). Click **下载 FFmpeg** if needed. The app can also use a Windows FFmpeg 7.1+ build on PATH with DirectShow, GDI capture, libx264 and AAC. Set your transcription service's **Base URL**, **API Key**, and **model**. For OpenAI, the defaults are `https://api.openai.com/v1` and `whisper-1`. The connection test submits one second of generated silence. **仅视频** (video only) works without a transcription service.
 3. Tap **Right Alt**, point and speak, then tap it again. Wait for the copied notification and paste into an existing **local** Codex or Claude Code conversation. The agent can open the absolute image paths. If its workspace restricts access, select a folder inside that project as the session directory before recording.
 
-The current app UI is in Simplified Chinese. To change the shortcut, focus **快捷键** and press a combination such as **Ctrl+Shift+F8**, then save. This is useful when another app already listens for Right Alt. Closing the main window keeps the app in the tray. Use the tray's **退出** to quit.
+The current app UI is in Simplified Chinese. To change the shortcut, choose a preset in **快捷键**, type a combination, or click **按键录入** and press the keys. Click **保存** to apply it. This is useful when another app already listens for Right Alt. Closing the main window keeps the app in the tray. Use the tray's **退出** to quit.
 
 ## What gets delivered
 

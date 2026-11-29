@@ -13,6 +13,43 @@ using ThisBit;
 
 class Checks {
     static int checks;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window,int message,IntPtr key,IntPtr data);
+
+    static void CheckShortcutEditor() {
+        using(var hotkeyOwner=new Form())
+        using(var window=new SettingsWindow(new Settings(), next=>{
+            Check(Desktop.Bind(hotkeyOwner.Handle,next.Hotkey,delegate{}),"saved shortcut registers with Windows");
+        })) {
+            string file=Path.Combine(Path.GetTempPath(),"ThisBit-shortcut-"+Guid.NewGuid().ToString("N")+".json");
+            try {
+                window.ShowInTaskbar=false;
+                window.Show();
+                var entry=(ComboBox)window.Controls.Find("ShortcutValue",true).Single();
+                var capture=(Button)window.Controls.Find("RecordShortcut",true).Single();
+                entry.SelectedItem="Ctrl+Shift+F8";
+                Check(entry.Text=="Ctrl+Shift+F8","choose a hotkey from the dropdown");
+                capture.PerformClick();
+                PostMessage(capture.Handle,0x100,(IntPtr)Keys.F23,IntPtr.Zero);
+                Application.DoEvents();
+                Check(entry.Text=="F23","capture function key in the actual settings window");
+                capture.PerformClick();
+                PostMessage(capture.Handle,0x104,(IntPtr)Keys.Menu,(IntPtr)(1<<24));
+                PostMessage(capture.Handle,0x105,(IntPtr)Keys.Menu,(IntPtr)(1<<24));
+                Application.DoEvents();
+                Check(entry.Text=="RightAlt","capture standalone right Alt on release");
+                entry.Text=" ctrl + alt + 1 ";
+                ((Button)window.Controls.Find("SaveSettings",true).Single()).PerformClick();
+                var expected=Keys.Control|Keys.Alt|Keys.D1;
+                Check((Keys)new KeysConverter().ConvertFromInvariantString(window.Result.Hotkey)==expected,"type and save a custom chord");
+                Files.Write(file,window.Result);
+                using(var reopened=new SettingsWindow(Files.Read<Settings>(file))) {
+                    var restored=(ComboBox)reopened.Controls.Find("ShortcutValue",true).Single();
+                    Check(restored.Text==window.Result.Hotkey,"saved shortcut survives settings reload");
+                }
+            } finally { Desktop.Unbind(hotkeyOwner.Handle); File.Delete(file); }
+        }
+    }
     static void Check(bool ok,string name) {if(!ok)throw new Exception(name);checks++;Console.WriteLine("PASS "+name);}
     static void Dwell(List<Pointer> p,double start,double end,double x,double y) {
         for(int i=0;start+i*.05<=end;i++)p.Add(new Pointer{T=start+i*.05,X=x,Y=y});
@@ -182,7 +219,7 @@ class Checks {
                 session.Output=0;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
             }
             using(var window=new Preview(dir))Check(window.Controls.Count>0,"preview loads saved assets");
-            using(var window=new SettingsWindow(new Settings()))Check(window.Controls.Count>0,"settings window constructs");
+            CheckShortcutEditor();
             Console.WriteLine(checks+" checks passed.");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
