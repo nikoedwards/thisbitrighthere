@@ -80,6 +80,8 @@ namespace ThisBit {
         }
         public static void Save(string dir, Session s) {
             Files.WriteText(Path.Combine(dir,"feedback.md"),s.Format(dir));
+            if(s.Output==0) Files.WriteText(Path.Combine(dir,"agent-brief.md"),s.AgentBrief(dir));
+            else File.Delete(Path.Combine(dir,"agent-brief.md"));
             s.Save(dir);
         }
     }

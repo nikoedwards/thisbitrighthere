@@ -330,6 +330,12 @@ class Checks {
                     Check(red>40,"real PNG contains ring at specified coordinate");
                 }
                 Check(File.ReadAllText(Path.Combine(dir,"feedback.md")).Contains(Path.Combine(dir,frame.File)),"Markdown links actual absolute image path");
+                Check(File.ReadAllText(Path.Combine(dir,"agent-brief.md"))==MainWindow.ClipboardData(dir,session).GetText(),"default clipboard matches the agent brief on disk");
+                var many=new Session();
+                for(int n=0;n<10;n++)many.Notes.Add(new Note{Start=n,End=n+1,Text="request "+n,Frames=new List<Frame>{new Frame{Time=n,File=n+".png"}}});
+                var compact=many.AgentBrief(dir);
+                Check(compact.Split(new[]{".png"},StringSplitOptions.None).Length==7 && many.Notes.All(n=>compact.Contains(n.Text)) &&
+                    compact.Contains(Path.Combine(dir,"feedback.md")),"six images maximum, every utterance retained, full evidence linked");
                 session.Output=1;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
                 Check(mock.Requests==requests && session.Notes.All(n=>n.Frames.Count==0),"video + text reuses transcript");
                 var data=MainWindow.ClipboardData(dir,session);

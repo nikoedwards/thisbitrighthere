@@ -16,15 +16,15 @@ The current app UI is in Simplified Chinese. To change the shortcut, choose a pr
 
 ## Desktop navigation
 
-Home shows the active shortcut, output format and recent recording. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
+Home pairs a marked frame with its narration from the latest handoff. Copy the brief directly into the current agent chat. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
 
-![Recording settings](docs/settings.png)
+![Recent handoff in the recording workbench](docs/workbench.png)
 
 ## What gets delivered
 
 | Output | Clipboard contents |
 | --- | --- |
-| Annotated screenshots + narration (default) | Markdown with spoken passages, numbered PNG paths, timestamps, and the original MP4 path. Identical figures can be referenced again by number. |
+| Annotated screenshots + narration (default) | The contents of agent-brief.md, with all timestamped passages, up to six local marked PNG paths, and paths to the complete feedback.md and original MP4. |
 | Video + narration | Timestamped text and the original MP4 in the Windows file-drop clipboard format. The receiving app chooses which format to paste. |
 | Video only | MP4 file and its path as plain text. This mode skips transcription. |
 

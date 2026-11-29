@@ -61,6 +61,38 @@ namespace ThisBit {
         public List<Note> Notes = new List<Note>();
         public void Save(string dir) { Files.Write(Path.Combine(dir, "session.json"), this); }
         public static Session Load(string dir) { return Files.Read<Session>(Path.Combine(dir, "session.json")); }
+        internal Dictionary<Note,List<Frame>> BriefFrames() {
+            var slots=new Dictionary<Note,List<Frame>>();
+            var files=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ranked=Notes.Where(n=>n.Frames.Count>0).OrderByDescending(n=>(n.Text??"").Trim().Length).ToList();
+            // Cover distinct passages first, then add another nearby state if space permits.
+            for(int pass=0;pass<2 && files.Count<6;pass++)foreach(var note in ranked) {
+                List<Frame> picked;
+                if(!slots.TryGetValue(note,out picked))slots[note]=picked=new List<Frame>();
+                double anchor=picked.Count==0 ? (note.Start+note.End)/2 : picked[0].Time;
+                var next=note.Frames.Where(f=>!files.Contains(f.File)).OrderBy(f=>Math.Abs(f.Time-anchor)).FirstOrDefault();
+                if(next==null)continue;
+                files.Add(next.File);picked.Add(next);
+                if(files.Count==6)break;
+            }
+            return slots;
+        }
+        public string AgentBrief(string dir) {
+            if(Output!=0)return Format(dir);
+            var slots=BriefFrames();
+            var b=new StringBuilder();
+            b.AppendLine("# 桌面演示 · 修改反馈").AppendLine();
+            b.AppendLine("请按以下原话处理当前项目，打开对应的本地 PNG 确认指向。涉及交互过程时，可按时间查看原始录像。").AppendLine();
+            int index=0;
+            foreach(var note in Notes) {
+                b.AppendFormat("- [{0}–{1}] {2}\n",Stamp(note.Start),Stamp(note.End),note.Text);
+                List<Frame> picked;
+                if(slots.TryGetValue(note,out picked))foreach(var f in picked.OrderBy(f=>f.Time))
+                    b.AppendFormat("  - 图 {0} · {1}  {2}\n",++index,Stamp(f.Time),Path.Combine(dir,f.File));
+            }
+            b.AppendLine().AppendLine("完整图文和原始录像").AppendLine(Path.Combine(dir,"feedback.md")).AppendLine(Path.Combine(dir,"recording.mp4"));
+            return b.ToString();
+        }
         public string Format(string dir) {
             var b = new StringBuilder();
             if (Output == 2) return Path.Combine(dir, "recording.mp4");

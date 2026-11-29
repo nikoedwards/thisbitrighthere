@@ -35,7 +35,7 @@ namespace ThisBit {
         public void SetTime(double t){label.Text="●  录制中   "+TimeSpan.FromSeconds(t).ToString(@"mm\:ss")+"   ·   麦克风开启";}
     }
     public class MainWindow : Form {
-        Settings settings; NotifyIcon tray; Label status,detail,recent,outputValue,deliveryValue; HistoryView history; Button record,options,review,retry;
+        Settings settings; NotifyIcon tray; Label status,detail; HandoffView handoff; HistoryView history; Button record,options,review,retry,copy;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
         RecordingLight light; Process capture; Stopwatch watch=new Stopwatch(); Session session;
         string dir,log=""; object sync=new object(); bool busy,closing,mouseDown,dialog;
@@ -47,29 +47,30 @@ namespace ThisBit {
             Ui.Style(this,"This Bit Right Here",900,530);MinimumSize=new Size(760,475);
             Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
             var shell=new WorkspaceShell("This Bit Right Here",Icon);Controls.Add(shell);
-            var home=new TableLayoutPanel{ColumnCount=1,RowCount=7,Padding=new Padding(30,26,30,22)};
+            var home=new TableLayoutPanel{ColumnCount=1,RowCount=5,Padding=new Padding(28,24,28,20)};
             home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));home.RowStyles.Add(new RowStyle(SizeType.Absolute,155));
-            for(int i=0;i<4;i++)home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             home.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            home.Controls.Add(Ui.Heading("录制"),0,0);
-            var card=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=Ui.Side,Padding=new Padding(17,12,17,10)};
-            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.RowStyles.Add(new RowStyle(SizeType.Percent,100));card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            status=new Label{Text="就绪",AutoSize=true,ForeColor=Ui.Accent,Font=new Font(Font,FontStyle.Bold)};
-            detail=new Label{Dock=DockStyle.Fill,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleLeft};
+            home.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var header=new TableLayoutPanel{ColumnCount=2,RowCount=1,Dock=DockStyle.Top,AutoSize=true,Margin=Padding.Empty};
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.Controls.Add(Ui.Heading("录制工作台"),0,0);
             record=Ui.Button("开始录制",()=>Toggle(),true);
-            card.Controls.Add(status,0,0);card.Controls.Add(detail,0,1);card.Controls.Add(Ui.Row(record),0,2);
-            home.Controls.Add(card,0,1);
-            var summary=new TableLayoutPanel{ColumnCount=2,RowCount=2,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(0,20,0,4)};
-            summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            outputValue=new Label{AutoSize=true};deliveryValue=new Label{AutoSize=true};
-            summary.Controls.Add(new Label{AutoSize=true,Text="输出内容",ForeColor=Ui.Muted},0,0);
-            summary.Controls.Add(new Label{AutoSize=true,Text="完成后",ForeColor=Ui.Muted},1,0);
-            summary.Controls.Add(outputValue,0,1);summary.Controls.Add(deliveryValue,1,1);home.Controls.Add(summary,0,2);
-            home.Controls.Add(new Label{Text="最近一次录制",AutoSize=true,Font=new Font(Font,FontStyle.Bold),Margin=new Padding(0,20,0,6)},0,3);
-            recent=new Label{AutoSize=true,ForeColor=Ui.Muted,Margin=new Padding(0,3,0,7)};home.Controls.Add(recent,0,4);
-            review=Ui.Button("预览反馈",OpenPreview);retry=Ui.Button("重新处理",()=>Reprocess());
-            home.Controls.Add(Ui.Row(review,retry,Ui.Button("打开录制目录",()=>Process.Start("explorer.exe",Media.Quote(settings.Root)))),0,5);
+            record.Anchor=AnchorStyles.Right;header.Controls.Add(record,1,0);home.Controls.Add(header,0,0);
+            detail=new Label{AutoSize=true,ForeColor=Ui.Muted,Margin=new Padding(0,0,0,22)};
+            home.Controls.Add(detail,0,1);
+            var bar=new TableLayoutPanel{ColumnCount=2,RowCount=1,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(0,0,0,9)};
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            bar.Controls.Add(new Label{Text="最近的交付",AutoSize=true,Font=new Font(Font.FontFamily,13,FontStyle.Bold),Margin=Padding.Empty},0,0);
+            status=new Label{Text="就绪",AutoEllipsis=true,Dock=DockStyle.Fill,ForeColor=Ui.Muted,TextAlign=ContentAlignment.MiddleRight};
+            bar.Controls.Add(status,1,0);home.Controls.Add(bar,0,2);
+            handoff=new HandoffView();home.Controls.Add(handoff,0,3);
+            copy=Ui.Button("复制给 agent",CopyLatest,true);
+            review=Ui.Button("预览与编辑",OpenPreview);retry=Ui.Button("重新处理",()=>Reprocess());
+            var actions=Ui.Row(copy,review,retry,Ui.Button("录制目录",()=>Process.Start("explorer.exe",Media.Quote(settings.Root))));
+            actions.Padding=new Padding(0,10,0,0);home.Controls.Add(actions,0,4);
             shell.Page("首页",home,"\uE80F");
             history=new HistoryView(path=>OpenPreview(path),path=>Reprocess(path));
             shell.Page("历史记录",history,"\uE81C",()=>history.Reload(settings.Root));
@@ -84,10 +85,9 @@ namespace ThisBit {
         void RefreshHome() {
             record.Enabled=!busy;options.Enabled=!busy && capture==null;review.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"feedback.md"));
             retry.Enabled=options.Enabled && dir!=null;
-            detail.Text="按 "+settings.Hotkey+" 开始录制，再按一次结束。";
-            outputValue.Text=Settings.OutputNames[settings.Output];deliveryValue.Text=Settings.DeliveryNames[settings.Delivery];
-            recent.Text=dir==null || !Directory.Exists(dir) ? "还没有录制记录" : Directory.GetCreationTime(dir).ToString("yyyy-MM-dd  HH:mm:ss")+"   ·   "+
-                (File.Exists(Path.Combine(dir,"feedback.md")) ? "反馈已生成" : "等待处理");
+            detail.Text=settings.Hotkey+"  开始 / 结束     ·     "+Settings.OutputNames[settings.Output]+"     ·     "+Settings.DeliveryNames[settings.Delivery];
+            copy.Enabled=review.Enabled;
+            handoff.LoadSession(dir);
             history.SetAvailable(options.Enabled);
         }
         void Status(string value){status.Text=value;tray.Text=value.Length>45 ? value.Substring(0,45) : "This Bit · "+value;}
@@ -205,8 +205,13 @@ namespace ThisBit {
             }
             Notice(settings.Delivery==2 ? "已复制，请粘贴到 Codex 输入框" : "反馈已复制，可粘贴到现有对话");
         }
+        void CopyLatest() {
+            if(dir==null || busy || capture!=null)return;
+            try { Copy(dir,Session.Load(dir));Notice("已复制，可粘贴到当前 agent 对话"); }
+            catch(Exception e){Ui.Error(e);}
+        }
         public static DataObject ClipboardData(string path,Session s) {
-            var data=new DataObject();data.SetText(s.Format(path),TextDataFormat.UnicodeText);
+            var data=new DataObject();data.SetText(s.AgentBrief(path),TextDataFormat.UnicodeText);
             if(s.Output!=0){var files=new StringCollection();files.Add(Path.Combine(path,"recording.mp4"));data.SetFileDropList(files);}
             return data;
         }
@@ -214,7 +219,7 @@ namespace ThisBit {
         void OpenPreview(){OpenPreview(dir);}
         void OpenPreview(string dir){
             if(busy||dialog||capture!=null||dir==null)return;dialog=true;
-            try {using(var form=new Preview(dir))form.ShowDialog(this);}catch(Exception e){Ui.Error(e);}finally{dialog=false;}
+            try {using(var form=new Preview(dir))form.ShowDialog(this);}catch(Exception e){Ui.Error(e);}finally{dialog=false;RefreshHome();}
         }
         protected override void OnFormClosing(FormClosingEventArgs e){
             if(!closing && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}base.OnFormClosing(e);

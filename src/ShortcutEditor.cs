@@ -4,7 +4,7 @@ using System.Windows.Forms;
 namespace ThisBit {
     // Keyboard capture is explicit so the editable field also supports typing and paste.
     internal sealed class ShortcutEditor : TableLayoutPanel, IMessageFilter {
-        readonly ComboBox entry = new ComboBox { Name="ShortcutValue", Dock=DockStyle.Fill };
+        readonly ComboBox entry = new ComboBox { Name="ShortcutValue", Anchor=AnchorStyles.Left|AnchorStyles.Right, FlatStyle=FlatStyle.Flat,BackColor=Ui.Surface };
         readonly Button listen;
         bool listening;
         Keys pendingModifier, capturedKey;

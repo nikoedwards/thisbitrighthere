@@ -7,9 +7,9 @@ using System.Windows.Forms;
 
 namespace ThisBit {
     public static class Ui {
-        public static readonly Color Ink=Color.FromArgb(35,41,39), Accent=Color.FromArgb(19,94,78),
-            Side=Color.FromArgb(247,247,244), Selected=Color.FromArgb(225,238,230),
-            Line=Color.FromArgb(221,226,220), Muted=Color.FromArgb(91,101,95);
+        public static readonly Color Ink=Color.FromArgb(33,38,55), Accent=Color.FromArgb(73,65,177),
+            Side=Color.FromArgb(239,241,248), Selected=Color.FromArgb(220,222,245),
+            Surface=Color.FromArgb(246,247,251), Line=Color.FromArgb(212,216,228), Muted=Color.FromArgb(86,95,114);
         public static void Style(Form w,string title,int width,int height) {
             w.Text=title; w.Font=new Font("Microsoft YaHei UI",10); w.ClientSize=new Size(width,height); w.ForeColor=Ink;
             w.BackColor=Color.White; w.StartPosition=FormStartPosition.CenterScreen; w.AutoScaleMode=AutoScaleMode.Dpi;
@@ -37,7 +37,7 @@ namespace ThisBit {
         Button servicePage;
         public Settings Result;
         Button Section(string name,string glyph) {
-            var page=new Panel{Padding=new Padding(28,25,28,12),AutoScroll=true};
+            var page=new Panel{Padding=new Padding(30,27,30,12),AutoScroll=true};
             var heading=Ui.Heading(name);heading.Dock=DockStyle.Top;heading.AutoSize=false;heading.Height=62;
             table=new TableLayoutPanel{Dock=DockStyle.Top,ColumnCount=2,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};
             table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -46,11 +46,21 @@ namespace ThisBit {
         }
         void Field(string label,Control control,string hint=null) {
             int row=table.RowCount++; table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var caption=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Anchor=AnchorStyles.Left,Margin=new Padding(2,8,6,8)};
+            var caption=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Anchor=AnchorStyles.Left,Margin=new Padding(2,14,6,14)};
             caption.Controls.Add(new Label{Text=label,AutoSize=true,Margin=Padding.Empty});
             if(hint!=null)caption.Controls.Add(new Label{Text=hint,AutoSize=true,Font=new Font(Font.FontFamily,9),ForeColor=Ui.Muted,Margin=new Padding(0,3,0,0)});
             table.Controls.Add(caption,0,row);
-            control.Anchor=AnchorStyles.Left|AnchorStyles.Right;control.Margin=new Padding(14,9,3,9);table.Controls.Add(control,1,row);
+            if(control is TextBox || control is ComboBox) {
+                var text=control as TextBox;var combo=control as ComboBox;
+                if(text!=null)text.BorderStyle=BorderStyle.None;
+                if(combo!=null)combo.FlatStyle=FlatStyle.Flat;
+                var well=new Panel{BackColor=Ui.Surface,Height=40,Padding=new Padding(10,8,8,5)};
+                control.BackColor=Ui.Surface;control.Dock=DockStyle.Top;well.Controls.Add(control);
+                well.Paint+=delegate(object o,PaintEventArgs e){using(var p=new Pen(well.ContainsFocus?Ui.Accent:Ui.Line))e.Graphics.DrawLine(p,0,well.Height-1,well.Width,well.Height-1);};
+                control.Enter+=delegate{well.Invalidate();};control.Leave+=delegate{well.Invalidate();};
+                control=well;
+            }
+            control.Anchor=AnchorStyles.Left|AnchorStyles.Right;control.Margin=new Padding(14,12,3,12);table.Controls.Add(control,1,row);
         }
         public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
             Ui.Style(this,"设置 · This Bit Right Here",840,480); MinimumSize=new Size(720,470);
@@ -100,7 +110,7 @@ namespace ThisBit {
             saveButton.Name="SaveSettings";
             var footer=Ui.Row(saveButton,Ui.Button("取消",delegate{DialogResult=DialogResult.Cancel;}));
             footer.Dock=DockStyle.Bottom;footer.FlowDirection=FlowDirection.RightToLeft;
-            footer.Padding=new Padding(8,8,24,12);Controls.Add(footer);
+            footer.Padding=new Padding(8,8,24,12);shell.AddPageFooter(footer);
         }
         Settings Values() {
             var s=new Settings{BaseUrl=url.Text.Trim(),Secret=Files.Protect(key.Text.Trim()),Model=model.Text.Trim(),
