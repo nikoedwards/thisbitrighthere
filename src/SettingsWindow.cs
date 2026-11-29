@@ -89,7 +89,13 @@ namespace ThisBit {
             };
             Field("录制组件",Ui.Row(install),Media.Exe==null?"首次使用需下载 FFmpeg":"FFmpeg 已就绪");
             Section("输出与交付","\uE72D");Field("输出内容",output,"粘贴给 agent 的内容");Field("完成后",delivery,"生成反馈时执行的操作");Field("保存目录",root);
-            servicePage=Section("转写服务","\uE753");Field("API Base URL",url);Field("API Key",key);Field("转写模型",model);
+            servicePage=Section("转写服务","\uE753");
+            var preset=Ui.Button("使用 Gemini 4 Argon",delegate{
+                if(!String.Equals(url.Text.Trim().TrimEnd('/'),WaterPipe.BaseUrl,StringComparison.OrdinalIgnoreCase))key.Clear();
+                url.Text=WaterPipe.BaseUrl;model.Text=WaterPipe.Model;key.Focus();
+            });
+            Field("Water Pipe",Ui.Row(preset),"发送分段语音和关键截图");
+            Field("API Base URL",url);Field("API Key",key);Field("转写模型",model);
             Field("",Ui.Row(test));
             if(resolveMissingKey) {
                 Field("",new Label{AutoSize=true,Text=Speech.MissingKeyMessage,ForeColor=Ui.Accent});
@@ -98,7 +104,7 @@ namespace ThisBit {
             var saveButton=Ui.Button("保存",delegate {
                 try {
                     var next=Values();
-                    if(resolveMissingKey && next.Output!=2 && Speech.MissingOpenAIKey(next)) {
+                    if(resolveMissingKey && next.Output!=2 && Speech.MissingKey(next)) {
                         servicePage.PerformClick();key.Focus();throw new ArgumentException(Speech.MissingKeyMessage);
                     }
                     Directory.CreateDirectory(next.Root);

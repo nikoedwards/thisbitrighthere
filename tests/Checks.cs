@@ -301,6 +301,9 @@ class Checks {
             Check(Files.Unprotect(Files.Protect("sample secret"))=="sample secret","Windows DPAPI round trip");
             Check(Media.Quote("C:\\demo folder\\")=="\"C:\\demo folder\\\\\"","Windows path quoting");
             var dir=Path.Combine(Path.GetTempPath(),"ThisBit-Checks-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+            var argon=new Settings{BaseUrl=WaterPipe.BaseUrl,Model=WaterPipe.Model};
+            Check(Speech.MissingKey(argon) && Feedback.TranscriptPath(dir,argon)!=Feedback.TranscriptPath(dir,new Settings()),
+                "Water Pipe requires its own key and keeps visual analysis separate from speech-only transcripts");
             Console.WriteLine("Synthetic session: "+dir);
             var before=Path.Combine(dir,"before.png");var after=Path.Combine(dir,"after.png");
             Screen(before,false);Screen(after,true);
@@ -310,6 +313,11 @@ class Checks {
             Media.Run("-y -loglevel error -loop 1 -framerate 15 -t 1.5 -i "+Media.Quote(before)+" -loop 1 -framerate 15 -t 2.5 -i "+Media.Quote(after)+" "+source+
                 " -filter_complex \"[0:v][1:v]concat=n=2:v=1:a=0[v]\" -map [v] -map 2:a -af apad -t 4 -c:v libx264 -pix_fmt yuv420p -threads 2 -c:a aac "+Media.Quote(video));
             Check(Math.Abs(Media.Duration(video)-4)<.15,"four-second H.264/AAC fixture");
+            var cached=new Session{Output=1};
+            Files.Write(Feedback.TranscriptPath(dir,argon),new[]{new Segment{Start=0,End=1,Text="my words",Observation="visible control"}});
+            Feedback.Process(dir,cached,argon,Console.WriteLine).GetAwaiter().GetResult();
+            Check(cached.Notes[0].Text=="my words" && cached.AgentBrief(dir).Contains("画面说明（模型） visible control"),
+                "cached Water Pipe visual context is separate from the original narration");
             var session=new Session();Dwell(session.Pointer,0,1.42,.47,.44);
             session.Pointer.Add(new Pointer{T=1.48,X=.47,Y=.44,Click=true});
             Dwell(session.Pointer,1.52,3.95,.37,.6);session.Save(dir);

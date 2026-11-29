@@ -129,7 +129,7 @@ namespace ThisBit {
         async void Toggle() {
             if(busy||dialog)return;
             if(capture!=null){Stop();return;}
-            if(settings.Output!=2 && Speech.MissingOpenAIKey(settings)) {
+            if(settings.Output!=2 && Speech.MissingKey(settings)) {
                 OpenHome();Status("请先设置转写服务，或选择仅视频");Configure(true);return;
             }
             if(Media.Exe==null || (!File.Exists(Files.Config) && settings.Output!=2)){
@@ -186,7 +186,7 @@ namespace ThisBit {
         void Reprocess(){ Reprocess(dir); }
         async void Reprocess(string path){
             if(busy || capture!=null || dialog || path==null)return;
-            if(settings.Output!=2 && !File.Exists(Path.Combine(path,"transcript.json")) && Speech.MissingOpenAIKey(settings)) {
+            if(settings.Output!=2 && !File.Exists(Feedback.TranscriptPath(path,settings)) && Speech.MissingKey(settings)) {
                 OpenHome();Status("录像已保存 · 配置后继续处理");
                 if(!Configure(true)) return;
             }

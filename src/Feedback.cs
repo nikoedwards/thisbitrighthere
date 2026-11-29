@@ -50,19 +50,25 @@ namespace ThisBit {
             }
             return frames.OrderBy(f=>f.Time).ToList();
         }
+        internal static string TranscriptPath(string dir, Settings settings) {
+            return Path.Combine(dir,WaterPipe.Enabled(settings) ? "transcript.waterpipe-argon.json" : "transcript.json");
+        }
         public static async Task Process(string dir, Session session, Settings settings, Action<string> status) {
             string video=Path.Combine(dir,"recording.mp4");
             session.Duration=Media.Duration(video);
             var notes=new List<Note>();
             if (session.Output!=2) {
-                string wav=Path.Combine(dir,"speech.tmp.wav"), transcript=Path.Combine(dir,"transcript.json");
+                string wav=Path.Combine(dir,"speech.tmp.wav"), transcript=TranscriptPath(dir,settings);
                 List<Segment> segments;
                 if (File.Exists(transcript)) segments=Files.Read<List<Segment>>(transcript);
                 else {
                     status("提取麦克风音轨…");
                     try {
                         Media.ExtractAudio(video,wav);
-                        segments=await Speech.Transcribe(settings,Speech.Split(wav),status).ConfigureAwait(false);
+                        var parts=Speech.Split(wav);
+                        segments=WaterPipe.Enabled(settings)
+                            ? await WaterPipe.Describe(settings,parts,video,session,status).ConfigureAwait(false)
+                            : await Speech.Transcribe(settings,parts,status).ConfigureAwait(false);
                     } finally { File.Delete(wav); }
                     if (segments.Count==0) throw new InvalidDataException("未识别到讲话。可切换为仅视频导出，或检查麦克风后重录。");
                     Files.Write(transcript,segments);
@@ -70,7 +76,7 @@ namespace ThisBit {
                 status("选择画面并生成标注…");
                 var scenes=session.Output==0 ? Media.Scenes(video) : new List<double>();
                 foreach (var segment in segments) {
-                    var note=new Note {Start=segment.Start, End=segment.End, Text=segment.Text};
+                    var note=new Note {Start=segment.Start, End=segment.End, Text=segment.Text,Observation=segment.Observation};
                     if (session.Output==0) note.Frames=Select(segment,session.Pointer,scenes,session.Duration);
                     notes.Add(note);
                 }

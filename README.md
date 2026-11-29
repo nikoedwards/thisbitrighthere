@@ -33,7 +33,8 @@ Choose **copy immediately**, **review before copying**, or **fill a Codex draft*
 ## Capture and data
 
 - Records the Windows virtual desktop at 15 fps, the selected microphone, and timestamped pointer positions and clicks. The recording indicator shows elapsed time. System playback audio is excluded.
-- Only the microphone audio goes to the configured speech endpoint. Screens, mouse data, PNGs, and the MP4 stay on the machine until you share them. After pasting into an agent, that client controls what it sends to its provider.
+- To use Water Pipe, select **使用 Gemini 4 Argon** under transcription settings, enter your Water Pipe key and save. Both narrated modes send speech clips and corresponding screen frames to the model. Each passage includes its transcript and a separate, editable visual observation. The connection test sends synthetic silence and a blank image.
+- Standard speech providers receive microphone audio only. Video-only mode processes the recording locally. After pasting into an agent, that client controls what it sends to its provider.
 - Compatible providers implement multipart `POST /audio/transcriptions` under your Base URL. The client uses segment timestamps when available. For JSON text-only providers it aligns locally split utterances. External endpoints use HTTPS. Loopback HTTP is supported for a local server.
 - The key is protected by Windows DPAPI for the current user. By default, sessions live in `%LOCALAPPDATA%\ThisBitRightHere\Sessions`. Each has a recording, session manifest, generated feedback, and, for narrated modes, a transcript. Once processing succeeds, retrying the same recording reuses its transcript. Use **重新处理** after a failure or to export the most recent recording in another mode.
 - Recordings remain until you delete their session folders. Right Alt stops recording whether the walkthrough is short or long. Check that desktop apps have microphone access in Windows if device enumeration fails.

@@ -14,11 +14,11 @@ namespace ThisBit {
         public byte[] Wave;
     }
     public static class Speech {
-        public const string MissingKeyMessage="OpenAI 转写需要 API Key。请在设置里填写，或将输出改为“仅视频”。";
-        public static bool MissingOpenAIKey(Settings s) {
+        public const string MissingKeyMessage="当前服务需要 API Key。请在设置里填写，或将输出改为“仅视频”。";
+        public static bool MissingKey(Settings s) {
             Uri uri;
             return String.IsNullOrWhiteSpace(s.Secret) && Uri.TryCreate(s.BaseUrl,UriKind.Absolute,out uri) &&
-                String.Equals(uri.Host,"api.openai.com",StringComparison.OrdinalIgnoreCase);
+                (WaterPipe.Enabled(s) || String.Equals(uri.Host,"api.openai.com",StringComparison.OrdinalIgnoreCase));
         }
         static readonly HttpClient net = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(90) };
         public static Uri Endpoint(Settings settings) {
@@ -74,7 +74,7 @@ namespace ThisBit {
         sealed class Reply { public string text {get;set;} public List<Row> segments {get;set;} }
         sealed class Row { public double start {get;set;} public double end {get;set;} public string text {get;set;} }
         static async Task<HttpResponseMessage> Request(Settings s, AudioPart part, string format) {
-            if(MissingOpenAIKey(s)) throw new InvalidOperationException(MissingKeyMessage);
+            if(MissingKey(s)) throw new InvalidOperationException(MissingKeyMessage);
             using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(s))) {
                 var key = Files.Unprotect(s.Secret);
                 if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -93,6 +93,7 @@ namespace ThisBit {
         }
         public static async Task Check(Settings s) {
             var part = new AudioPart { Start=0, End=1, Wave=Wav(new byte[32000]) };
+            if(WaterPipe.Enabled(s)){await WaterPipe.Check(s,part.Wave).ConfigureAwait(false);return;}
             using (var response = await Request(s,part,"json").ConfigureAwait(false)) {
                 await Parse(response).ConfigureAwait(false);
             }

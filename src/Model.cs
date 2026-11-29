@@ -43,7 +43,7 @@ namespace ThisBit {
     }
     public class Segment {
         public double Start, End;
-        public string Text;
+        public string Text, Observation;
     }
     public class Frame {
         public double Time, X, Y;
@@ -86,6 +86,7 @@ namespace ThisBit {
             int index=0;
             foreach(var note in Notes) {
                 b.AppendFormat("- [{0}–{1}] {2}\n",Stamp(note.Start),Stamp(note.End),note.Text);
+                if(!String.IsNullOrWhiteSpace(note.Observation))b.AppendLine("  - 画面说明（模型） "+note.Observation);
                 List<Frame> picked;
                 if(slots.TryGetValue(note,out picked))foreach(var f in picked.OrderBy(f=>f.Time))
                     b.AppendFormat("  - 图 {0} · {1}  {2}\n",++index,Stamp(f.Time),Path.Combine(dir,f.File));
@@ -101,6 +102,7 @@ namespace ThisBit {
             var figures = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
             foreach (var note in Notes) {
                 b.AppendFormat("- [{0}–{1}] {2}\n", Stamp(note.Start), Stamp(note.End), note.Text);
+                if(!String.IsNullOrWhiteSpace(note.Observation))b.AppendLine("  - 画面说明（模型） "+note.Observation);
                 foreach (var frame in note.Frames) {
                     int number;
                     if(figures.TryGetValue(frame.File,out number)) b.AppendFormat("  - {0}  图 {1}（见上）\n",Stamp(frame.Time),number);
