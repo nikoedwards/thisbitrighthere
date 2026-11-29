@@ -13,6 +13,7 @@ using System.Windows.Forms;
 namespace ThisBit {
     static class Program {
         [STAThread] static void Main() {
+            ShellIdentity.RegisterProcess();
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             try {Desktop.SetProcessDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){Desktop.SetProcessDPIAware();}
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);

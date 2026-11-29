@@ -16,7 +16,7 @@ $guide = '/resource:' + (Join-Path $project 'docs\example\after.png') + ',OneGo.
 & $compiler /nologo /utf8output /codepage:65001 /platform:x64 /optimize+ /target:winexe $icon $appIcon $guide "/out:$app" @references @sources
 if ($LASTEXITCODE) { throw 'Client build failed' }
 $setup = Join-Path $dist 'ThisBit-Setup.exe'
-& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 $icon /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll "/resource:$app,ThisBit.exe" "/out:$setup" (Join-Path $project 'installer\Setup.cs')
+& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 $icon $appIcon /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll "/resource:$app,ThisBit.exe" "/out:$setup" (Join-Path $project 'installer\Setup.cs') (Join-Path $project 'src\ShellIdentity.cs')
 if ($LASTEXITCODE) { throw 'Installer build failed' }
 if ($Test) {
     $tests = Join-Path $dist 'Checks.exe'
