@@ -1,0 +1,43 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+class Setup {
+    const string Product="This Bit Right Here";
+    [STAThread] static int Main(string[] args) {
+        Application.EnableVisualStyles();
+        string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string directory=Path.Combine(local,"Programs","ThisBitRightHere"), app=Path.Combine(directory,"ThisBit.exe");
+        string link=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),Product+".lnk");
+        const string reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThisBitRightHere";
+        bool silent=Array.IndexOf(args,"/quiet")>=0;
+        try {
+            if(Array.IndexOf(args,"/uninstall")>=0) {
+                if(!silent && MessageBox.Show("卸载桌面应用？个人录像和设置会保留。",Product,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
+                File.Delete(link); File.Delete(app); Registry.CurrentUser.DeleteSubKeyTree(reg,false);
+                // Windows locks a running setup executable. Remove it on the next install,
+                // or allow the user to remove the small setup file after exiting.
+                if(!silent)MessageBox.Show("应用已卸载。",Product);return 0;
+            }
+            if(!silent && MessageBox.Show("将应用安装到当前用户的开始菜单？\n\n"+directory,Product,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
+            Directory.CreateDirectory(directory);
+            string temp=Path.Combine(directory,"ThisBit-"+Guid.NewGuid().ToString("N")+".tmp");
+            try {
+                using(var src=Assembly.GetExecutingAssembly().GetManifestResourceStream("ThisBit.exe"))
+                using(var dst=File.Create(temp))src.CopyTo(dst);
+                if(File.Exists(app))File.Replace(temp,app,null);else File.Move(temp,app);
+            }finally{File.Delete(temp);}
+            string setup=Path.Combine(directory,"Setup.exe"),current=Assembly.GetExecutingAssembly().Location;
+            if(!String.Equals(setup,current,StringComparison.OrdinalIgnoreCase))File.Copy(current,setup,true);
+            Type shellType=Type.GetTypeFromProgID("WScript.Shell");
+            dynamic shell=Activator.CreateInstance(shellType);dynamic shortcut=shell.CreateShortcut(link);
+            shortcut.TargetPath=app;shortcut.WorkingDirectory=directory;shortcut.Description=Product;shortcut.Save();
+            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.1.0");
+                k.SetValue("DisplayIcon",app);k.SetValue("UninstallString","\""+setup+"\" /uninstall");}
+            if(!silent)Process.Start(app);return 0;
+        }catch(Exception e){if(!silent)MessageBox.Show(e.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
+    }
+}

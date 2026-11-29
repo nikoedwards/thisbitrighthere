@@ -1,0 +1,48 @@
+# This Bit Right Here
+
+Point at something on your Windows desktop and say what you want changed. Paste once into the coding-agent conversation you already have. Each spoken passage comes with a timestamp and a local screenshot marked at your pointer.
+
+[Download the Windows installer](https://github.com/nikoedwards/thisbitrighthere/releases/latest/download/ThisBit-Setup.exe) · [简体中文](README.zh-CN.md) · [Example feedback](docs/example/feedback.md)
+
+![A theme dropdown covers the Save button. The user's desktop and the annotated feedback appear side by side.](docs/walkthrough.gif)
+
+## Try it
+
+1. Install **ThisBit-Setup.exe** and open **This Bit Right Here** from Start. The app runs in your Windows system tray. Windows 10/11 x64 and .NET Framework 4.8 are required. This early release uses an unsigned installer.
+2. Open **设置** (Settings). Click **下载 FFmpeg** if needed. The app can also use a Windows FFmpeg 7.1+ build on PATH with DirectShow, GDI capture, libx264 and AAC. Set your transcription service's **Base URL**, **API Key**, and **model**. For OpenAI, the defaults are `https://api.openai.com/v1` and `whisper-1`. The connection test submits one second of generated silence. **仅视频** (video only) works without a transcription service.
+3. Tap **Right Alt**, point and speak, then tap it again. Wait for the copied notification and paste into an existing **local** Codex or Claude Code conversation. The agent can open the absolute image paths. If its workspace restricts access, select a folder inside that project as the session directory before recording.
+
+The current app UI is in Simplified Chinese. To change the shortcut, focus **快捷键** and press a combination such as **Ctrl+Shift+F8**, then save. This is useful when another app already listens for Right Alt. Closing the main window keeps the app in the tray. Use the tray's **退出** to quit.
+
+## What gets delivered
+
+| Output | Clipboard contents |
+| --- | --- |
+| Annotated screenshots + narration (default) | Markdown with spoken passages, numbered PNG paths, timestamps, and the original MP4 path. Identical figures can be referenced again by number. |
+| Video + narration | Timestamped text and the original MP4 in the Windows file-drop clipboard format. The receiving app chooses which format to paste. |
+| Video only | MP4 file and its path as plain text. This mode skips transcription. |
+
+Choose **copy immediately**, **review before copying**, or **fill a Codex draft**. Review lets you edit wording, remove a passage, choose a different frame by timestamp, and move a mark by clicking the image. For draft delivery, focus the intended Codex composer before your walkthrough. The app tries to restore the last seen Codex window, checks the focused editor, and pastes. You press Send. If it cannot identify the editor, it leaves the feedback on the clipboard. Full-video understanding depends on the receiving tool.
+
+## Capture and data
+
+- Records the Windows virtual desktop at 15 fps, the selected microphone, and timestamped pointer positions and clicks. The recording indicator shows elapsed time. System playback audio is excluded.
+- Only the microphone audio goes to the configured speech endpoint. Screens, mouse data, PNGs, and the MP4 stay on the machine until you share them. After pasting into an agent, that client controls what it sends to its provider.
+- Compatible providers implement multipart `POST /audio/transcriptions` under your Base URL. The client uses segment timestamps when available. For JSON text-only providers it aligns locally split utterances. External endpoints use HTTPS. Loopback HTTP is supported for a local server.
+- The key is protected by Windows DPAPI for the current user. By default, sessions live in `%LOCALAPPDATA%\ThisBitRightHere\Sessions`. Each has a recording, session manifest, generated feedback, and, for narrated modes, a transcript. Once processing succeeds, retrying the same recording reuses its transcript. Use **重新处理** after a failure or to export the most recent recording in another mode.
+- Recordings remain until you delete their session folders. Right Alt stops recording whether the walkthrough is short or long. Check that desktop apps have microphone access in Windows if device enumeration fails.
+
+## Build and test
+
+On x64 Windows with .NET Framework 4.8, run from PowerShell:
+
+```powershell
+.\build.ps1
+.\build.ps1 -Test
+```
+
+The build uses the Windows .NET Framework C# compiler. It produces `dist\ThisBit.exe` and the per-user installer `dist\ThisBit-Setup.exe`. The tests require FFmpeg. They generate a synthetic desktop and an audio track, use a loopback transcription fixture, and verify actual MP4, PNG, Markdown and clipboard formats. The optional `dist\Checks.exe --hardware` records the desktop and microphone briefly, checks both streams, then deletes its temporary recording.
+
+[Benchmark and acceptance cases](docs/validation.md) · [Synthetic sample recording](docs/example/walkthrough.mp4) · [MIT license](LICENSE)
+
+The desktop client supports bring-your-own API credentials. A managed paid service is planned for a later release. FFmpeg is downloaded separately from the fixed, SHA-256-verified [imageio-ffmpeg Windows distribution](https://pypi.org/project/imageio-ffmpeg/0.6.0/#files) and retains its [upstream licensing](https://ffmpeg.org/legal.html).

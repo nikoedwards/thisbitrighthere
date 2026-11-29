@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace ThisBit {
+    public static class Feedback {
+        sealed class Focus { public Pointer Point; public double Weight; }
+        static bool Near(Pointer a, Pointer b) { return Math.Abs(a.X-b.X)<0.014 && Math.Abs(a.Y-b.Y)<0.02; }
+        static Frame At(double time, double duration, Pointer point) {
+            return new Frame { Time=Math.Max(0,Math.Min(time,Math.Max(0,duration-.15))),
+                X=point==null ? 0 : point.X, Y=point==null ? 0 : point.Y, Mark=point!=null };
+        }
+        public static List<Frame> Select(Segment segment, List<Pointer> samples, List<double> scenes, double duration) {
+            var points=samples.Where(p=>p.T>=segment.Start-.65 && p.T<=segment.End+.65).ToList();
+            var focus=new List<Focus>();
+            for (int i=0;i<points.Count;) {
+                int j=i+1;
+                while (j<points.Count && Near(points[i],points[j]) && points[j].T-points[j-1].T<.4) j++;
+                var click=points.GetRange(i,j-i).FirstOrDefault(p=>p.Click && p.T>=segment.Start-.35 && p.T<=segment.End+.4);
+                double dwell=points[j-1].T-points[i].T;
+                if (click!=null || dwell>=.28) {
+                    var p=click ?? points[(i+j-1)/2];
+                    if (points[j-1].T>=segment.Start-.35 && points[i].T<=segment.End+.4) {
+                        double overlap=Math.Max(0,Math.Min(points[j-1].T,segment.End)-Math.Max(points[i].T,segment.Start));
+                        focus.Add(new Focus {Point=p,Weight=click!=null ? 10 : Math.Min(3,overlap)});
+                    }
+                }
+                i=j;
+            }
+            var chosen=new List<Pointer>();
+            foreach (var f in focus.OrderByDescending(f=>f.Weight)) {
+                if (!chosen.Any(p=>Near(p,f.Point) && (!f.Point.Click || Math.Abs(p.T-f.Point.T)<.45))) chosen.Add(f.Point);
+                if (chosen.Count==3) break;
+            }
+            var frames=new List<Frame>();
+            foreach (var p in chosen.OrderBy(p=>p.T)) {
+                if (p.Click) {
+                    frames.Add(At(p.T-.13,duration,p));
+                    var change=scenes.Where(s=>s>=p.T-.05 && s<=p.T+1).ToList();
+                    frames.Add(At(change.Count==0 ? p.T+.32 : change[0]+.12,duration,p));
+                } else frames.Add(At(p.T,duration,p));
+            }
+            if (frames.Count==0) frames.Add(At((segment.Start+segment.End)/2,duration,null));
+            if (!chosen.Any(p=>p.Click)) {
+                var change=scenes.FirstOrDefault(s=>s>=segment.Start && s<=segment.End);
+                if (change>0 && frames.All(f=>Math.Abs(f.Time-change)>.25))
+                    frames.Add(At(change+.08,duration,null));
+            }
+            return frames.OrderBy(f=>f.Time).ToList();
+        }
+        public static async Task Process(string dir, Session session, Settings settings, Action<string> status) {
+            string video=Path.Combine(dir,"recording.mp4");
+            session.Duration=Media.Duration(video);
+            var notes=new List<Note>();
+            if (session.Output!=2) {
+                string wav=Path.Combine(dir,"speech.tmp.wav"), transcript=Path.Combine(dir,"transcript.json");
+                List<Segment> segments;
+                if (File.Exists(transcript)) segments=Files.Read<List<Segment>>(transcript);
+                else {
+                    status("提取麦克风音轨…");
+                    try {
+                        Media.ExtractAudio(video,wav);
+                        segments=await Speech.Transcribe(settings,Speech.Split(wav),status).ConfigureAwait(false);
+                    } finally { File.Delete(wav); }
+                    if (segments.Count==0) throw new InvalidDataException("未识别到讲话。可切换为仅视频导出，或检查麦克风后重录。");
+                    Files.Write(transcript,segments);
+                }
+                status("选择画面并生成标注…");
+                var scenes=session.Output==0 ? Media.Scenes(video) : new List<double>();
+                foreach (var segment in segments) {
+                    var note=new Note {Start=segment.Start, End=segment.End, Text=segment.Text};
+                    if (session.Output==0) note.Frames=Select(segment,session.Pointer,scenes,session.Duration);
+                    notes.Add(note);
+                }
+                if(session.Output==0) Media.RenderMany(video,notes.SelectMany(n=>n.Frames).ToList(),dir,session.Duration);
+            }
+            session.Notes=notes; session.State="ready"; Save(dir,session);
+        }
+        public static void Save(string dir, Session s) {
+            Files.WriteText(Path.Combine(dir,"feedback.md"),s.Format(dir));
+            s.Save(dir);
+        }
+    }
+}

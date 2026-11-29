@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using ThisBit;
+
+class Checks {
+    static int checks;
+    static void Check(bool ok,string name) {if(!ok)throw new Exception(name);checks++;Console.WriteLine("PASS "+name);}
+    static void Dwell(List<Pointer> p,double start,double end,double x,double y) {
+        for(int i=0;start+i*.05<=end;i++)p.Add(new Pointer{T=start+i*.05,X=x,Y=y});
+    }
+    static void Screen(string path,bool expanded) {
+        using(var b=new Bitmap(832,480))
+        using(var g=Graphics.FromImage(b))
+        using(var title=new Font("Segoe UI",21,FontStyle.Bold))
+        using(var small=new Font("Segoe UI",13))
+        using(var bold=new Font("Segoe UI",13,FontStyle.Bold))
+        using(var dark=new SolidBrush(Color.FromArgb(31,50,55)))
+        using(var green=new SolidBrush(Color.FromArgb(9,98,84))) {
+            g.Clear(Color.FromArgb(246,247,243));g.FillRectangle(dark,0,0,175,480);
+            g.DrawString("STUDIO",bold,Brushes.White,22,28);g.DrawString("Workspace",small,Brushes.White,22,110);
+            g.DrawString("Settings",small,Brushes.White,22,155);g.DrawString("Appearance",title,dark,214,60);
+            g.DrawString("Color theme",bold,dark,218,150);g.FillRectangle(Brushes.White,220,190,300,48);
+            g.DrawRectangle(Pens.Gray,220,190,300,48);g.DrawString("System default      v",small,dark,240,200);
+            g.FillRectangle(green,220,267,180,48);g.DrawString("Save changes",bold,Brushes.White,241,277);
+            if(expanded){g.FillRectangle(Brushes.White,220,238,300,91);g.DrawRectangle(Pens.Gray,220,238,300,91);
+                g.DrawString("Light",small,dark,239,248);g.DrawString("Dark",small,dark,239,286);}
+            b.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+    // A loopback multipart fixture exercises the same HTTP path as a configured speech service.
+    sealed class Mock : IDisposable {
+        TcpListener listener=new TcpListener(IPAddress.Loopback,0);
+        public string Url; public int Requests; public string Error; public Task Worker;
+        readonly bool timed;
+        public Mock(bool withTimestamps=false) {
+            timed=withTimestamps;
+            listener.Start();Url="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port+"/v1";
+            Worker=Task.Run((Action)Serve);
+        }
+        void Serve() {
+            try {
+                while(true) using(var client=listener.AcceptTcpClient()) using(var stream=client.GetStream()){
+                    var bytes=new List<byte>();while(bytes.Count<16384) {
+                        int one=stream.ReadByte();if(one<0)throw new IOException();bytes.Add((byte)one);
+                        int n=bytes.Count;if(n>=4 && bytes[n-4]==13 && bytes[n-3]==10 && bytes[n-2]==13 && bytes[n-1]==10)break;
+                    }
+                    string headers=Encoding.ASCII.GetString(bytes.ToArray());
+                    if(!headers.StartsWith("POST /v1/audio/transcriptions ") || !headers.Contains("Bearer test-only"))throw new Exception("Invalid request route or authorization");
+                    int length=int.Parse(headers.Split(new[]{"\r\n"},StringSplitOptions.None).Single(h=>h.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase)).Split(':')[1]);
+                    if(headers.IndexOf("100-continue",StringComparison.OrdinalIgnoreCase)>=0){var cont=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");stream.Write(cont,0,cont.Length);}
+                    var body=new byte[length];for(int i=0;i<length;){int n=stream.Read(body,i,length-i);if(n==0)throw new IOException();i+=n;}
+                    string payload=Encoding.ASCII.GetString(body);
+                    if(!payload.Contains("RIFF") || !payload.Contains("speech.wav"))throw new Exception("Missing audio");
+                    int index=++Requests;
+                    string json=index==1 ? "{\"error\":\"unsupported response_format\"}" : (index==2 ? "{\"text\":\"Opening this theme menu hides Save.\"}" : "{\"text\":\"Keep Save visible.\"}");
+                    if(timed)json="{\"text\":\"open menu\",\"segments\":[{\"start\":0.1,\"end\":0.3,\"text\":\"open menu\"}]}";
+                    var content=Encoding.UTF8.GetBytes(json);
+                    var head=Encoding.ASCII.GetBytes("HTTP/1.1 "+(!timed && index==1?"400 Bad Request":"200 OK")+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+content.Length+"\r\n\r\n");
+                    stream.Write(head,0,head.Length);stream.Write(content,0,content.Length);
+                }
+            }catch(SocketException){}catch(Exception e){Error=e.Message;}
+        }
+        public void Dispose(){listener.Stop();Worker.Wait(2000);}
+    }
+    [STAThread] static int Main(string[] args) {
+        try {
+            if(args.Length==2 && args[0]=="--benchmark") {
+                string original=Path.GetFullPath(args[1]);
+                foreach(int seconds in new[]{15,60,180}) {
+                    string benchDir=Path.Combine(Path.GetTempPath(),"ThisBit-Bench-"+Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(benchDir);
+                    string benchVideo=Path.Combine(benchDir,"recording.mp4");
+                    Media.Run("-loglevel error -stream_loop -1 -i "+Media.Quote(original)+" -t "+seconds+" -c copy "+Media.Quote(benchVideo));
+                    var s=new Session();
+                    for(int t=0;t<seconds;t+=4) {
+                        Dwell(s.Pointer,t,t+1.4,.47,.44);
+                        s.Pointer.Add(new Pointer{T=t+1.48,X=.47,Y=.44,Click=true});
+                        Dwell(s.Pointer,t+1.52,t+3.99,.37,.60);
+                    }
+                    using(var mock=new Mock()) {
+                        var config=new Settings{BaseUrl=mock.Url,Secret=Files.Protect("test-only"),Model="fixture"};
+                        var sw=Stopwatch.StartNew();
+                        Feedback.Process(benchDir,s,config,v=>{}).GetAwaiter().GetResult();
+                        long elapsed=sw.ElapsedMilliseconds;
+                        var images=s.Notes.SelectMany(n=>n.Frames).ToList();
+                        var distinct=images.Select(f=>f.File).Distinct().ToList();
+                        long pngBytes=distinct.Sum(f=>new FileInfo(Path.Combine(benchDir,f)).Length);
+                        s.Output=2;sw.Restart();Feedback.Process(benchDir,s,config,v=>{}).GetAwaiter().GetResult();
+                        Console.WriteLine("seconds={0} annotated_ms={1} video_export_ms={2} unique_png={3} png_bytes={4} video_bytes={5} loopback_requests={6}",
+                            seconds,elapsed,sw.ElapsedMilliseconds,distinct.Count,pngBytes,new FileInfo(benchVideo).Length,mock.Requests);
+                    }
+                }
+                return 0;
+            }
+            if(args.Contains("--hardware")) {
+                var mic=Media.Microphones().First();
+                string capture=Path.Combine(Path.GetTempPath(),"ThisBit-hardware-"+Guid.NewGuid().ToString("N")+".mp4");
+                try {
+                    using(var p=Media.Capture(capture,mic,s=>{})) {
+                        System.Threading.Thread.Sleep(3400);
+                        if(!p.HasExited){p.StandardInput.WriteLine("q");p.StandardInput.Flush();}
+                        if(!p.WaitForExit(10000)){p.Kill();p.WaitForExit();throw new IOException("FFmpeg did not finish");}
+                        Check(p.ExitCode==0 && Media.Duration(capture)>1,"physical desktop and microphone recording");
+                        var info=Media.Run("-i "+Media.Quote(capture),true);
+                        Check(info.Contains("Video: h264") && info.Contains("Audio: aac"),"physical capture contains video and audio streams");
+                    }
+                } finally { File.Delete(capture); }
+                return 0;
+            }
+            var samples=new List<Pointer>();Dwell(samples,0,1,.13,.23);Dwell(samples,1.2,2.2,.78,.65);
+            var seg=new Segment{Start=0,End=2.2,Text="first, second"};
+            var points=Feedback.Select(seg,samples,new List<double>(),3);
+            Check(points.Count==2 && points[0].X<points[1].X,"two distinct hover targets in one utterance");
+            for(int i=0;i<20;i++){
+                double x=.04+.045*i,y=.15+.12*(i%5);
+                var ps=new List<Pointer>();Dwell(ps,.1,.9,x,y);
+                var picked=Feedback.Select(new Segment{Start=.35,End=.85},ps,new List<double>(),1);
+                if(!picked.Any(f=>f.Mark && Math.Abs(f.X-x)<.001 && Math.Abs(f.Y-y)<.001))throw new Exception("target "+i);
+            }
+            Check(true,"20 normalized pointer locations including off-center positions");
+            Check(!Feedback.Select(seg,new List<Pointer>(),new List<double>(),3).Single().Mark,"ambiguous input uses an unmarked view");
+            var late=new List<Pointer>();Dwell(late,1.15,1.65,.18,.94);
+            Check(Feedback.Select(new Segment{Start=0,End=1},late,new List<double>(),2).Single().Mark,"point immediately after speaking");
+            Check(Feedback.Select(new Segment{Start=1.8,End=2.4},late,new List<double>(),3).Single().Mark,"point immediately before speaking");
+            using(var timed=new Mock(true)) {
+                var config=new Settings{BaseUrl=timed.Url,Secret=Files.Protect("test-only"),Model="timed"};
+                var parts=new List<AudioPart>();
+                for(int i=0;i<4;i++) {
+                    var wave=new byte[32044];Encoding.ASCII.GetBytes("RIFF").CopyTo(wave,0);
+                    parts.Add(new AudioPart{Start=i*2,End=i*2+1,Wave=wave});
+                }
+                var rows=Speech.Transcribe(config,parts,v=>{}).GetAwaiter().GetResult();
+                Check(timed.Requests==2 && rows.Count==2 && Math.Abs(rows[1].Start-2.1)<.001,"native segment times and batched upload with gaps");
+            }
+            Check(Files.Unprotect(Files.Protect("sample secret"))=="sample secret","Windows DPAPI round trip");
+            Check(Media.Quote("C:\\demo folder\\")=="\"C:\\demo folder\\\\\"","Windows path quoting");
+            var dir=Path.Combine(Path.GetTempPath(),"ThisBit-Checks-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+            Console.WriteLine("Synthetic session: "+dir);
+            var before=Path.Combine(dir,"before.png");var after=Path.Combine(dir,"after.png");
+            Screen(before,false);Screen(after,true);
+            var video=Path.Combine(dir,"recording.mp4");
+            string speech=Environment.GetEnvironmentVariable("THISBIT_TEST_WAV");
+            string source=String.IsNullOrEmpty(speech)?"-f lavfi -i sine=frequency=320:sample_rate=16000":"-i "+Media.Quote(speech);
+            Media.Run("-y -loglevel error -loop 1 -framerate 15 -t 1.5 -i "+Media.Quote(before)+" -loop 1 -framerate 15 -t 2.5 -i "+Media.Quote(after)+" "+source+
+                " -filter_complex \"[0:v][1:v]concat=n=2:v=1:a=0[v]\" -map [v] -map 2:a -af apad -t 4 -c:v libx264 -pix_fmt yuv420p -threads 2 -c:a aac "+Media.Quote(video));
+            Check(Math.Abs(Media.Duration(video)-4)<.15,"four-second H.264/AAC fixture");
+            var session=new Session();Dwell(session.Pointer,0,1.42,.47,.44);
+            session.Pointer.Add(new Pointer{T=1.48,X=.47,Y=.44,Click=true});
+            Dwell(session.Pointer,1.52,3.95,.37,.6);session.Save(dir);
+            using(var mock=new Mock()) {
+                var settings=new Settings{BaseUrl=mock.Url,Secret=Files.Protect("test-only"),Model="fixture"};
+                var sw=Stopwatch.StartNew();
+                Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
+                Console.WriteLine("Stop-to-ready fixture ms: "+sw.ElapsedMilliseconds);
+                Check(mock.Requests>=2 && mock.Error==null,"multipart ASR, format fallback, local timing");
+                int requests=mock.Requests;
+                Check(session.Notes.Count>0 && session.Notes.Any(n=>n.Frames.Count>=2),"click and hover generate contextual frames");
+                var frame=session.Notes.SelectMany(n=>n.Frames).First(f=>f.Mark);
+                using(var bitmap=new Bitmap(Path.Combine(dir,frame.File))){
+                    int red=0;for(int x=0;x<bitmap.Width;x++)for(int y=0;y<bitmap.Height;y++){
+                        var c=bitmap.GetPixel(x,y);
+                        if(c.R>180 && c.G<70 && c.B<80 && Math.Abs(x-frame.X*bitmap.Width)<30 && Math.Abs(y-frame.Y*bitmap.Height)<30)red++;
+                    }
+                    Check(red>40,"real PNG contains ring at specified coordinate");
+                }
+                Check(File.ReadAllText(Path.Combine(dir,"feedback.md")).Contains(Path.Combine(dir,frame.File)),"Markdown links actual absolute image path");
+                session.Output=1;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
+                Check(mock.Requests==requests && session.Notes.All(n=>n.Frames.Count==0),"video + text reuses transcript");
+                var data=MainWindow.ClipboardData(dir,session);
+                Check(data.GetText().Contains("theme menu") && data.GetFileDropList().Contains(video),"clipboard exposes Unicode description and MP4 file");
+                session.Output=2;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
+                Check(mock.Requests==requests && session.Format(dir)==video,"video-only skips speech calls");
+                session.Output=0;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
+            }
+            using(var window=new Preview(dir))Check(window.Controls.Count>0,"preview loads saved assets");
+            using(var window=new SettingsWindow(new Settings()))Check(window.Controls.Count>0,"settings window constructs");
+            Console.WriteLine(checks+" checks passed.");return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+}
