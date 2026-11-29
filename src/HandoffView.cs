@@ -14,6 +14,12 @@ namespace ThisBit {
         string lastDir;
         DateTime lastWrite;
         internal bool CanCopy {get;private set;}
+        internal void Compact(bool value){
+            meta.Visible=!value;
+            Padding=new Padding(value?8:18);
+            body.ColumnStyles[0].Width=value?24:57;body.ColumnStyles[1].Width=value?76:43;
+            stamp.Margin=new Padding(0,0,0,value?2:10);
+        }
         public HandoffView() {
             Dock=DockStyle.Fill; BackColor=Ui.Surface; Margin=Padding.Empty;
             Padding=new Padding(18); ColumnCount=1; RowCount=2;

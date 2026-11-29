@@ -20,11 +20,13 @@ namespace ThisBit {
         bool loading,committed;
         Note Note {get{return list.SelectedIndex<0 ? null : session.Notes[list.SelectedIndex];}}
         Frame Frame {get{return Note==null || frames.SelectedIndex<0 ? null : Note.Frames[frames.SelectedIndex];}}
-        public Preview(string path) {
+        readonly string prompt;
+        public Preview(string path,string prompt=null) {
+            this.prompt=prompt;
             dir=path;session=Session.Load(dir);video=Path.Combine(dir,"recording.mp4");
             foreach(var n in session.Notes)n.Frames.RemoveAll(f=>!File.Exists(Path.Combine(dir,f.File)));
             bool hasVideo=File.Exists(video);
-            Ui.Style(this,"预览反馈 · This Bit Right Here",920,610);MinimumSize=new Size(660,420);
+            Ui.Style(this,"预览反馈 · OneGo",920,610);MinimumSize=new Size(660,420);
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,208));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             Icon=Icon.ExtractAssociatedIcon(typeof(Preview).Assembly.Location);
@@ -105,6 +107,7 @@ namespace ThisBit {
             try {
                 var edited=new Frame {Time=(double)time.Value,X=position.HasValue ? position.Value.X : Frame.X,
                     Y=position.HasValue ? position.Value.Y : Frame.Y,Mark=position.HasValue || Frame.Mark,
+                    Trail=position.HasValue || Math.Abs((double)time.Value-Frame.Time)>.011?null:Frame.Trail,
                     File="edit-"+Guid.NewGuid().ToString("N")+".png"};
                 string target=Path.Combine(dir,edited.File);staged.Add(target);
                 Media.Render(video,edited,target,session.Duration);
@@ -116,7 +119,7 @@ namespace ThisBit {
         }
         void Commit() {
             try {
-                Feedback.Save(dir,session);committed=true;MainWindow.Copy(dir,session);
+                Feedback.Save(dir,session,prompt);committed=true;MainWindow.Copy(dir,session,prompt);
                 DialogResult=DialogResult.OK;
             } catch(Exception e){Ui.Error(e);}
         }

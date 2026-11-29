@@ -82,7 +82,7 @@ namespace ThisBit {
                 var audio = new ByteArrayContent(part.Wave); audio.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
                 form.Add(audio, "file", "speech.wav"); form.Add(new StringContent(s.Model), "model");
                 form.Add(new StringContent(format), "response_format");
-                var response=await control.Dispatch(()=>net.SendAsync(request)).ConfigureAwait(false);
+                var response=await control.Dispatch(()=>UsageLedger.Send(s,net,request)).ConfigureAwait(false);
                 if(response.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
                     response.Dispose();
                     string reason=String.IsNullOrWhiteSpace(key) ? "请求未配置 API Key" : "服务拒绝了当前 API Key";

@@ -37,6 +37,16 @@ namespace ThisBit {
         public int Output = 0, Delivery = 0;
         public int ConfirmAfterSeconds=60;
         public int VideoRetentionDays=7, ScreenshotRetentionDays=30;
+        public bool InsightsFirst;
+        public string AgentPrompt="";
+        internal static string HandoffPrompt(string custom,bool screenshots,bool video){
+            if(!String.IsNullOrWhiteSpace(custom))return custom;
+            string text="请先阅读每段反馈的原话和画面说明。";
+            if(screenshots)text+="需要确认指向时，打开该段列出的标注截图。";
+            text+=screenshots?"文字和截图足以判断时，直接处理。":"文字足以判断时，直接处理。";
+            if(video)text+="只有当关键信息仍然缺失，例如无法判断操作顺序、拖动轨迹或瞬时变化时，才查看对应时间段的原始录像。请避免从头播放整段视频。";
+            return text;
+        }
         internal int ConfirmationLimit {get{return ConfirmAfterSeconds>0?ConfirmAfterSeconds:60;}}
         internal bool NeedsConfirmation(double duration,int output,bool cached){
             return output!=2 && !cached && duration>ConfirmationLimit;
@@ -45,7 +55,7 @@ namespace ThisBit {
     }
     public class Pointer {
         public double T, X, Y;
-        public bool Click;
+        public bool Click, Down;
     }
     public class Segment {
         public double Start, End;
@@ -54,6 +64,7 @@ namespace ThisBit {
     public class Frame {
         public double Time, X, Y;
         public bool Mark;
+        public List<Pointer> Trail;
         public string File;
     }
     public class Note : Segment {
@@ -82,22 +93,19 @@ namespace ThisBit {
                 List<Frame> picked;
                 if(!slots.TryGetValue(note,out picked))slots[note]=picked=new List<Frame>();
                 double anchor=picked.Count==0 ? (note.Start+note.End)/2 : picked[0].Time;
-                var next=note.Frames.Where(f=>!files.Contains(f.File) && exists(f)).OrderBy(f=>Math.Abs(f.Time-anchor)).FirstOrDefault();
+                var next=note.Frames.Where(f=>!files.Contains(f.File) && exists(f)).OrderByDescending(f=>f.Trail!=null && f.Trail.Count>1).ThenBy(f=>Math.Abs(f.Time-anchor)).FirstOrDefault();
                 if(next==null)continue;
                 files.Add(next.File);picked.Add(next);
                 if(files.Count==6)break;
             }
             return slots;
         }
-        public string AgentBrief(string dir) {
-            if(Output!=0)return Format(dir);
+        public string AgentBrief(string dir,string prompt=null) {
+            if(Output!=0)return Format(dir,prompt);
             var slots=BriefFrames(dir);
             var b=new StringBuilder();
             b.AppendLine("# 桌面演示 · 修改反馈").AppendLine();
-            b.Append("请按以下原话处理当前项目。");
-            if(slots.Count>0)b.Append("打开对应的本地 PNG 确认指向。");
-            if(File.Exists(Path.Combine(dir,"recording.mp4")))b.Append("涉及交互过程时，可按时间查看原始录像。");
-            b.AppendLine().AppendLine();
+            b.AppendLine(Settings.HandoffPrompt(prompt,slots.Count>0,File.Exists(Path.Combine(dir,"recording.mp4")))).AppendLine();
             int index=0;
             foreach(var note in Notes) {
                 b.AppendFormat("- [{0}–{1}] {2}\n",Stamp(note.Start),Stamp(note.End),note.Text);
@@ -107,15 +115,15 @@ namespace ThisBit {
                     b.AppendFormat("  - 图 {0} · {1}  {2}\n",++index,Stamp(f.Time),Path.Combine(dir,f.File));
             }
             b.AppendLine().AppendLine("完整反馈").AppendLine(Path.Combine(dir,"feedback.md"));
-            if(File.Exists(Path.Combine(dir,"recording.mp4")))b.AppendLine(Path.Combine(dir,"recording.mp4"));
+            if(File.Exists(Path.Combine(dir,"recording.mp4")))b.AppendLine("备用录像").AppendLine(Path.Combine(dir,"recording.mp4"));
             return b.ToString();
         }
-        public string Format(string dir) {
+        public string Format(string dir,string prompt=null) {
             var b = new StringBuilder();
             string video=Path.Combine(dir,"recording.mp4");
             if (Output == 2) return File.Exists(video)?video:"源录像已不在本地。";
             b.AppendLine("# 桌面演示反馈").AppendLine();
-            if (Output == 0) b.AppendLine("请打开每条反馈列出的本地截图，结合标记位置和我的原话处理。").AppendLine();
+            b.AppendLine(Settings.HandoffPrompt(prompt,Output==0 && Notes.Any(n=>n.Frames.Any(f=>File.Exists(Path.Combine(dir,f.File)))),File.Exists(video))).AppendLine();
             var figures = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
             foreach (var note in Notes) {
                 b.AppendFormat("- [{0}–{1}] {2}\n", Stamp(note.Start), Stamp(note.End), note.Text);
@@ -129,7 +137,7 @@ namespace ThisBit {
                     }
                 }
             }
-            if(File.Exists(video))b.AppendLine().Append("原始有声录像").AppendLine().Append(video);
+            if(File.Exists(video))b.AppendLine().Append("备用录像").AppendLine().Append(video);
             return b.ToString();
         }
         public static string Stamp(double seconds) { return TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss\.fff"); }

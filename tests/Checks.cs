@@ -358,6 +358,8 @@ class Checks {
                 CaptureSingle(capture,entry,Keys.ShiftKey,0x2a<<16,"LeftShift");
                 CaptureSingle(capture,entry,Keys.ShiftKey,0x36<<16,"RightShift");
                 ((NumericUpDown)window.Controls.Find("VideoRetentionDays",true).Single()).Value=0;
+                ((ComboBox)window.Controls.Find("HomeLayout",true).Single()).SelectedIndex=1;
+                ((TextBox)window.Controls.Find("AgentPrompt",true).Single()).Text="先核对截图。";
                 ((NumericUpDown)window.Controls.Find("ScreenshotRetentionDays",true).Single()).Value=18;
                 entry.Text=" ctrl + alt + 1 ";
                 ((Button)window.Controls.Find("SaveSettings",true).Single()).PerformClick();
@@ -367,6 +369,8 @@ class Checks {
                 using(var reopened=new SettingsWindow(Files.Read<Settings>(file))) {
                     var restored=(ComboBox)reopened.Controls.Find("ShortcutValue",true).Single();
                     Check(restored.Text==window.Result.Hotkey,"saved shortcut survives settings reload");
+                    Check(((ComboBox)reopened.Controls.Find("HomeLayout",true).Single()).SelectedIndex==1 &&
+                        ((TextBox)reopened.Controls.Find("AgentPrompt",true).Single()).Text=="先核对截图。","personalization and custom handoff prompt survive restart");
                     Check(((NumericUpDown)reopened.Controls.Find("VideoRetentionDays",true).Single()).Value==0 &&
                         ((NumericUpDown)reopened.Controls.Find("ScreenshotRetentionDays",true).Single()).Value==18,"storage settings survive save and reload");
                 }
@@ -374,6 +378,69 @@ class Checks {
         }
     }
     static void Check(bool ok,string name) {if(!ok)throw new Exception(name);checks++;Console.WriteLine("PASS "+name);}
+    static void CheckOneGo(string dir){
+        var take=Session.Load(dir);
+        var gesture=new List<Pointer>();
+        for(int i=0;i<=40;i++){
+            double angle=2*Math.PI*i/40;
+            gesture.Add(new Pointer{T=.04*i,X=.47+.07*Math.Cos(angle),Y=.55+.09*Math.Sin(angle)});
+        }
+        var part=new Segment{Start=0,End=1.6};
+        var frame=Feedback.Select(part,gesture,new List<double>(),4).Single(f=>f.Trail!=null);
+        Check(frame.Trail.Count>=30 && Math.Abs(frame.Trail[0].X-frame.X)<.001,"freehand loop retains the sampled path");
+        var drag=gesture.Take(9).Select((p,i)=>new Pointer{T=.04*i,X=.2+i*.012,Y=.3,Down=true}).ToList();
+        Check(PointerTrail.Find(drag,part,new List<double>(),4)!=null,"pressed straight drag is retained");
+        foreach(var p in drag)p.Down=false;
+        Check(PointerTrail.Find(drag,part,new List<double>(),4)==null,"fast travel between controls is omitted");
+        var split=PointerTrail.Find(gesture,part,new List<double>{.80},4);
+        Check(split!=null && (split.Last().T<.80 || split.First().T>=.80),"gesture stops at a scene boundary");
+        var ring=new Frame{Time=frame.Time,X=frame.X,Y=frame.Y,Mark=true};
+        Media.RenderMany(Path.Combine(dir,"recording.mp4"),new List<Frame>{frame,ring},dir,4);
+        Check(frame.File!=ring.File,"frame deduplication preserves different marks on the same pixels");
+        using(var img=new Bitmap(Path.Combine(dir,frame.File))){
+            var p=frame.Trail[10];var color=img.GetPixel((int)Math.Round(p.X*(img.Width-1)),(int)Math.Round(p.Y*(img.Height-1)));
+            Check(color.R>160 && color.G<90,"real PNG shows the trajectory away from the endpoint");
+        }
+        string custom="先读文字。\n只在必要时回看。";
+        Check(MainWindow.ClipboardData(dir,take,custom).GetText().Contains(custom) && take.Format(dir,custom).Contains(custom) &&
+            take.AgentBrief(dir).Contains("请避免从头播放整段视频"),"custom header and video fallback reach both handoff formats");
+        var meter=new Settings{Model="usage fixture",BaseUrl="https://example.invalid/path"};
+        Parallel.For(0,6,i=>UsageLedger.Record(meter,"{\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}"));
+        UsageLedger.Record(meter,"{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}");
+        UsageLedger.Record(meter,"{\"usage\":{\"type\":\"duration\",\"seconds\":5}}");
+        var row=UsageLedger.Read().Single(r=>r.Model==meter.Model);
+        Check(row.Requests==8 && row.WithTotal==7 && row.Input==47 && row.Output==20 && row.Total==67,
+            "usage aggregation survives concurrent writes and separates unreported token counts");
+        string root=Path.Combine(dir,"home-fixture"),sample=Path.Combine(root,"20260101-121314-abcdef");
+        Directory.CreateDirectory(sample);File.Copy(Path.Combine(dir,frame.File),Path.Combine(sample,"marked.png"));
+        frame.File="marked.png";var session=new Session{State="ready",Duration=4};
+        session.Notes.Add(new Note{Start=0,End=1.6,Text="展开主题菜单后，保存按钮被挡住了。",Frames=new List<Frame>{frame}});Feedback.Save(sample,session);
+        foreach(bool first in new[]{false,true}){
+            using(var window=new MainWindow(new Settings{Root=root,InsightsFirst=first,Hotkey="F23"},null,null)){
+                window.Show();Application.DoEvents();
+                var copy=window.Controls.Find("CopyHandoff",true).Single();var edit=window.Controls.Find("EditHandoff",true).Single();
+                var insight=window.Controls.Find("ModelUsage",true).Single();
+                Check(copy.Visible && copy.Enabled && edit.Visible && edit.Enabled &&
+                    (insight.PointToScreen(Point.Empty).Y<copy.PointToScreen(Point.Empty).Y)==first,"both handoff actions available in layout "+(first?"B":"A"));
+                Snapshot(window,first?"insights":"workbench");
+                foreach(float factor in new[]{1f,1.25f,1.2f}){
+                    if(factor!=1)window.Scale(new SizeF(factor,factor));window.PerformLayout();Application.DoEvents();
+                    Check(window.RectangleToScreen(window.ClientRectangle).Contains(copy.RectangleToScreen(copy.ClientRectangle)) &&
+                        window.RectangleToScreen(window.ClientRectangle).Contains(edit.RectangleToScreen(edit.ClientRectangle)),"handoff buttons fit scaled window");
+                }
+            }
+        }
+        using(var guide=new WelcomeWindow("RightAlt")){guide.Show();Application.DoEvents();Check(guide.Controls.Find("FinishGuide",true).Single().Visible,"offline first-use guide includes an embedded example");Snapshot(guide,"welcome");}
+        using(var settings=new SettingsWindow(new Settings{Root=root})){
+            settings.Show();((Button)settings.Controls.Find("Page个性化",true).Single()).PerformClick();Application.DoEvents();
+            Snapshot(settings,"settings");
+        }
+    }
+    static void Snapshot(Form window,string name){
+        var folder=Environment.GetEnvironmentVariable("ONEGO_TEST_SCREENS");if(String.IsNullOrEmpty(folder))return;
+        Directory.CreateDirectory(folder);
+        using(var image=new Bitmap(window.Width,window.Height)){window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));image.Save(Path.Combine(folder,name+".png"),System.Drawing.Imaging.ImageFormat.Png);}
+    }
     static void Dwell(List<Pointer> p,double start,double end,double x,double y) {
         for(int i=0;start+i*.05<=end;i++)p.Add(new Pointer{T=start+i*.05,X=x,Y=y});
     }
@@ -423,7 +490,7 @@ class Checks {
                     if(!payload.Contains("RIFF") || !payload.Contains("speech.wav"))throw new Exception("Missing audio");
                     int index=++Requests;
                     string json=index==1 ? "{\"error\":\"unsupported response_format\"}" : (index==2 ? "{\"text\":\"Opening this theme menu hides Save.\"}" : "{\"text\":\"Keep Save visible.\"}");
-                    if(timed)json="{\"text\":\"open menu\",\"segments\":[{\"start\":0.1,\"end\":0.3,\"text\":\"open menu\"}]}";
+                    if(timed)json="{\"text\":\"open menu\",\"segments\":[{\"start\":0.1,\"end\":0.3,\"text\":\"open menu\"}],\"usage\":{\"input_tokens\":16,\"output_tokens\":4,\"total_tokens\":20}}";
                     var content=Encoding.UTF8.GetBytes(json);
                     var head=Encoding.ASCII.GetBytes("HTTP/1.1 "+(rejectKey?"401 Unauthorized":(!timed && index==1?"400 Bad Request":"200 OK"))+"\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "+content.Length+"\r\n\r\n");
                     stream.Write(head,0,head.Length);stream.Write(content,0,content.Length);
@@ -492,6 +559,7 @@ class Checks {
         }finally{Directory.Delete(dir,true);}
     }
     [STAThread] static int Main(string[] args) {
+        UsageLedger.LedgerPath=Path.Combine(Path.GetTempPath(),"OneGo-usage-"+Guid.NewGuid().ToString("N"),"usage.json");
         try {
             if(args.Length==2 && args[0]=="--waterpipe-benchmark"){WaterPipeBenchmark(args[1]);return 0;}
             if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
@@ -587,6 +655,8 @@ class Checks {
                 }
                 var rows=Speech.Transcribe(config,parts,v=>{}).GetAwaiter().GetResult();
                 Check(timed.Requests==2 && rows.Count==2 && Math.Abs(rows[1].Start-2.1)<.001,"native segment times and batched upload with gaps");
+                var metered=UsageLedger.Read().Single(item=>item.Model=="timed");
+                Check(metered.Total==40 && metered.Requests==2,"real transcription transport meters each loopback response once");
             }
             Check(Files.Unprotect(Files.Protect("sample secret"))=="sample secret","Windows DPAPI round trip");
             Check(Media.Quote("C:\\demo folder\\")=="\"C:\\demo folder\\\\\"","Windows path quoting");
@@ -644,6 +714,7 @@ class Checks {
                 session.Output=0;Feedback.Process(dir,session,settings,Console.WriteLine).GetAwaiter().GetResult();
             }
             using(var window=new Preview(dir))Check(window.Controls.Count>0,"preview loads saved assets");
+            CheckOneGo(dir);
             CheckWorkspacePages(dir);
             CheckShortcutEditor();
             Console.WriteLine(checks+" checks passed.");return 0;

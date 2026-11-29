@@ -49,8 +49,8 @@ namespace ThisBit {
         readonly FlowLayoutPanel links;
         readonly Panel content=new Panel { Dock=DockStyle.Fill, BackColor=Color.White, Margin=Padding.Empty };
         readonly Dictionary<Button,Control> views=new Dictionary<Button,Control>();
-        internal static readonly Color RailInk=Color.FromArgb(36,40,65);
-        static readonly Color railActive=Color.FromArgb(65,68,104);
+        internal static readonly Color RailInk=Color.FromArgb(245,247,251);
+        static readonly Color railActive=Color.FromArgb(222,232,251);
         public WorkspaceShell() {
             Dock=DockStyle.Fill; Margin=Padding.Empty; ColumnCount=2; RowCount=1;
             ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,184));ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -72,13 +72,13 @@ namespace ThisBit {
             foreach(var pair in views) {
                 bool active=pair.Value==selected;
                 pair.Value.Visible=active;pair.Key.BackColor=active ? railActive : RailInk;
-                pair.Key.ForeColor=active ? Color.White : Color.FromArgb(214,218,236);
+                pair.Key.ForeColor=active ? Ui.Accent : Ui.Ink;
             }
             selected.BringToFront();
             if(entered!=null)entered();
         }
         static Button Link(string title,string glyph,Action activate) {
-            var b=Ui.Button(title,activate);b.Width=150;b.Height=42;b.AutoSize=false;b.BackColor=RailInk;b.ForeColor=Color.FromArgb(214,218,236);
+            var b=Ui.Button(title,activate);b.Width=150;b.Height=42;b.AutoSize=false;b.BackColor=RailInk;b.ForeColor=Ui.Ink;
             ((SoftButton)b).Outline=false;((SoftButton)b).Glyph=glyph;return b;
         }
         public Button Footer(string name,Action action) {

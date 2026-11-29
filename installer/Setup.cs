@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 class Setup {
-    const string Product="This Bit Right Here";
+    const string Product="OneGo";
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -35,7 +35,12 @@ class Setup {
             Type shellType=Type.GetTypeFromProgID("WScript.Shell");
             dynamic shell=Activator.CreateInstance(shellType);dynamic shortcut=shell.CreateShortcut(link);
             shortcut.TargetPath=app;shortcut.WorkingDirectory=directory;shortcut.Description=Product;shortcut.Save();
-            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.4.6");
+            string oldLink=Path.Combine(Path.GetDirectoryName(link),"This Bit Right Here.lnk");
+            if(File.Exists(oldLink)){
+                dynamic oldShortcut=shell.CreateShortcut(oldLink);
+                if(String.Equals((string)oldShortcut.TargetPath,app,StringComparison.OrdinalIgnoreCase))File.Delete(oldLink);
+            }
+            using(var k=Registry.CurrentUser.CreateSubKey(reg)){k.SetValue("DisplayName",Product);k.SetValue("DisplayVersion","0.5.0");
                 k.SetValue("DisplayIcon",app);k.SetValue("UninstallString","\""+setup+"\" /uninstall");}
             if(!silent)Process.Start(app);return 0;
         }catch(Exception e){if(!silent)MessageBox.Show(e.Message,Product,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}

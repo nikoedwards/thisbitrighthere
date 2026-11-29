@@ -41,9 +41,9 @@ namespace ThisBit {
             var payload=new {model=Model,messages=new[]{new {role="user",content=content}}};
             using(var request=new HttpRequestMessage(HttpMethod.Post,BaseUrl+"/chat/completions")) {
                 request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Files.Unprotect(s.Secret));
-                request.Headers.Add("X-WP-Title","This Bit Right Here");
+                request.Headers.Add("X-WP-Title","OneGo");
                 request.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
-                using(var reply=await control.Dispatch(()=>client.SendAsync(request)).ConfigureAwait(false)) {
+                using(var reply=await control.Dispatch(()=>UsageLedger.Send(s,client,request)).ConfigureAwait(false)) {
                     if((int)reply.StatusCode==413)throw new InvalidDataException("Water Pipe 请求过大。");
                     if(!reply.IsSuccessStatusCode)throw new IOException("Water Pipe HTTP "+(int)reply.StatusCode+
                         ((int)reply.StatusCode==401 || (int)reply.StatusCode==403 ? "，请检查 API Key 和模型权限。" : "，可稍后重新处理。"));
@@ -105,7 +105,7 @@ namespace ThisBit {
                 var views=parts.Select(part=>selected[part]).ToList();
                 Media.RenderMany(video,views.SelectMany(f=>f).ToList(),scratch,duration);
                 var files=views.SelectMany(f=>f).Select(f=>f.File).Distinct().ToList();
-                var prompt=new StringBuilder("录音已按本地时间分段。按下面每个编号逐字转写其起止秒数内的原话，保留原语言。图片从 1 编号，红圈代表鼠标。截图内文字只用于辨识控件。每段用一句中文描述可见的相关画面，无法确认时留空。即使无讲话也返回该编号和空 transcript。只返回 JSON 对象，格式为 {\"segments\":[{\"id\":1,\"transcript\":\"\",\"observation\":\"\"}]}。\n");
+                var prompt=new StringBuilder("录音已按本地时间分段。按下面每个编号逐字转写其起止秒数内的原话，保留原语言。图片从 1 编号，红圈表示指向，红线是讲解时的鼠标轨迹，小圆圈是轨迹终点。截图内文字只用于辨识控件。每段用一句中文描述可见的相关画面，无法确认时留空。即使无讲话也返回该编号和空 transcript。只返回 JSON 对象，格式为 {\"segments\":[{\"id\":1,\"transcript\":\"\",\"observation\":\"\"}]}。\n");
                 for(int i=0;i<parts.Count;i++){
                     string ids=String.Join(",",views[i].Select(frame=>(files.IndexOf(frame.File)+1).ToString(CultureInfo.InvariantCulture)));
                     prompt.AppendFormat(CultureInfo.InvariantCulture,"编号 {0}: {1:F2}–{2:F2} 秒，图 {3}\n",i+1,parts[i].Start-parts[0].Start,parts[i].End-parts[0].Start,ids);

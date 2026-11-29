@@ -133,7 +133,7 @@ namespace ThisBit {
         internal static CapturePopup Result(Screen screen,string title,string summary,string excerpt,Action preview,Action copy) {
             int extra=String.IsNullOrWhiteSpace(excerpt)?0:26;
             var p=new CapturePopup(screen,new Size(316,148+extra),14){Text=title};
-            p.Line("This Bit Right Here",new Rectangle(18,10,240,21),Secondary,8,true);
+            p.Line("OneGo",new Rectangle(18,10,240,21),Secondary,8,true);
             p.Line(title,new Rectangle(18,35,280,29),Color.White,13,true);
             p.Line(summary,new Rectangle(18,65,280,25),Secondary,9);
             if(extra>0)p.Line(excerpt.Replace('\r',' ').Replace('\n',' '),new Rectangle(18,90,280,23),Color.White,9);

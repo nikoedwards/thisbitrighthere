@@ -48,6 +48,14 @@ namespace ThisBit {
                 if (change>0 && frames.All(f=>Math.Abs(f.Time-change)>.25))
                     frames.Add(At(change+.08,duration,null));
             }
+            var trail=PointerTrail.Find(points,segment,scenes,duration);
+            if(trail!=null){
+                var end=trail[trail.Count-1];
+                var gesture=At(end.T,duration,end);gesture.Trail=trail;
+                // Reuse the nearest evidence slot, including the single fallback for motion-only passages.
+                var slot=frames.OrderBy(f=>Math.Abs(f.Time-end.T)).First();
+                frames[frames.IndexOf(slot)]=gesture;
+            }
             return frames.OrderBy(f=>f.Time).ToList();
         }
         internal static string TranscriptPath(string dir, Settings settings) {
@@ -90,11 +98,11 @@ namespace ThisBit {
                 if(session.Output==0) Media.RenderMany(video,notes.SelectMany(n=>n.Frames).ToList(),dir,session.Duration);
             }
             await control.WaitAsync().ConfigureAwait(false);
-            session.Notes=notes; session.State="ready"; Save(dir,session);
+            session.Notes=notes; session.State="ready"; Save(dir,session,settings.AgentPrompt);
         }
-        public static void Save(string dir, Session s) {
-            Files.WriteText(Path.Combine(dir,"feedback.md"),s.Format(dir));
-            if(s.Output==0) Files.WriteText(Path.Combine(dir,"agent-brief.md"),s.AgentBrief(dir));
+        public static void Save(string dir, Session s,string prompt=null) {
+            Files.WriteText(Path.Combine(dir,"feedback.md"),s.Format(dir,prompt));
+            if(s.Output==0) Files.WriteText(Path.Combine(dir,"agent-brief.md"),s.AgentBrief(dir,prompt));
             else File.Delete(Path.Combine(dir,"agent-brief.md"));
             s.Save(dir);
         }

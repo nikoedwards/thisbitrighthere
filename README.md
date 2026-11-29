@@ -1,4 +1,6 @@
-# This Bit Right Here
+# OneGo
+
+**指着屏幕说，一口气交代清楚。**
 
 Point at something on your Windows desktop and say what you want changed. Paste once into the coding-agent conversation you already have. Each spoken passage comes with a timestamp and a local screenshot marked at your pointer.
 
@@ -8,7 +10,7 @@ Point at something on your Windows desktop and say what you want changed. Paste 
 
 ## Try it
 
-1. Install **ThisBit-Setup.exe** and open **This Bit Right Here** from Start. The app runs in your Windows system tray. Windows 10/11 x64 and .NET Framework 4.8 are required. This early release uses an unsigned installer.
+1. Install **ThisBit-Setup.exe** and open **OneGo** from Start. The app runs in your Windows system tray. Windows 10/11 x64 and .NET Framework 4.8 are required. This early release uses an unsigned installer.
 2. Open **设置** (Settings). Click **下载 FFmpeg** if needed. The app can also use a Windows FFmpeg 7.1+ build on PATH with DirectShow, GDI capture, libx264 and AAC. Set your transcription service's **Base URL**, **API Key**, and **model**. For OpenAI, the defaults are `https://api.openai.com/v1` and `whisper-1`. The connection test submits one second of generated silence. **仅视频** (video only) works without a transcription service.
 3. Tap **Right Alt**, point and speak, then tap it again. Wait for the copied notification and paste into an existing **local** Codex or Claude Code conversation. The agent can open the absolute image paths. If its workspace restricts access, select a folder inside that project as the session directory before recording.
 
@@ -31,6 +33,10 @@ In **设置 → 存储与清理** (Settings → Storage and cleanup), set separa
 Expired media is deleted locally. Transcripts, history, and saved Markdown are retained. Links in earlier handoffs expire with their files. Copying feedback again includes only available media. Keep a separate copy or disable video expiry if you need to reprocess a recording later.
 
 Home pairs a marked frame with its narration from the latest handoff. Copy the brief directly into the current agent chat. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
+
+The offline first-use guide shows a sample handoff. Replay it under Settings → About & Help. Switch between Handoff first and Insights first under Settings → Personalization. Both layouts offer **复制给 agent** (Copy for agent) and **预览与编辑** (Preview and edit). History has date groups, status filters and a menu per recording.
+
+Under Insights, open **模型用量** to see locally accumulated input, output and total tokens by service and model since this release. Each dispatched call, including connection tests and retries, counts once. Missing provider usage is shown separately. Point marks show clicks or dwell locations. A drawn trail follows a deliberate sweep, loop or drag and marks its endpoint. Under Settings → Output & delivery, customize the handoff instructions. By default, the agent reads the text and screenshots first and consults only the relevant video interval when needed.
 
 ![Recent handoff in the recording workbench](docs/workbench.png)
 

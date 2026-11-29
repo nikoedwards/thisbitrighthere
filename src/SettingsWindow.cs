@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace ThisBit {
     public static class Ui {
-        public static readonly Color Ink=Color.FromArgb(33,38,55), Accent=Color.FromArgb(73,65,177),
+        public static readonly Color Ink=Color.FromArgb(29,35,46), Accent=Color.FromArgb(37,83,208),
             Side=Color.FromArgb(239,241,248), Selected=Color.FromArgb(220,222,245),
             Surface=Color.FromArgb(246,247,251), Line=Color.FromArgb(212,216,228), Muted=Color.FromArgb(86,95,114);
         public static void Style(Form w,string title,int width,int height) {
@@ -19,7 +19,7 @@ namespace ThisBit {
                 FlatStyle=FlatStyle.Flat,BackColor=primary ? Accent : Color.White, ForeColor=primary ? Color.White : Ink};
             b.FlatAppearance.BorderColor=primary ? Accent : Color.Silver; b.Click+=delegate{action();}; return b;
         }
-        public static void Error(Exception e) { MessageBox.Show(e.GetBaseException().Message,"This Bit Right Here",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+        public static void Error(Exception e) { MessageBox.Show(e.GetBaseException().Message,"OneGo",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
         public static Label Heading(string text) {
             return new Label{Text=text,AutoSize=true,Font=new Font("Microsoft YaHei UI",20,FontStyle.Bold),Margin=new Padding(0,0,0,16)};
         }
@@ -31,6 +31,8 @@ namespace ThisBit {
     public class SettingsWindow : WorkspaceForm {
         TextBox url=new TextBox(),key=new TextBox{UseSystemPasswordChar=true},model=new TextBox(),root=new TextBox();
         readonly ShortcutEditor shortcut;
+        readonly TextBox prompt=new TextBox{Name="AgentPrompt",Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,Height=104};
+        readonly ComboBox layout=new ComboBox{Name="HomeLayout",DropDownStyle=ComboBoxStyle.DropDownList};
         readonly NumericUpDown confirmSeconds=new NumericUpDown{Name="ConfirmAfterSeconds",Minimum=1,Maximum=int.MaxValue};
         readonly NumericUpDown videoDays=new NumericUpDown{Name="VideoRetentionDays",Maximum=int.MaxValue};
         readonly NumericUpDown screenshotDays=new NumericUpDown{Name="ScreenshotRetentionDays",Maximum=int.MaxValue};
@@ -57,7 +59,7 @@ namespace ThisBit {
                 var text=control as TextBox;var combo=control as ComboBox;
                 if(text!=null)text.BorderStyle=BorderStyle.None;
                 if(combo!=null)combo.FlatStyle=FlatStyle.Flat;
-                var well=new Panel{BackColor=Ui.Surface,Height=40,Padding=new Padding(10,8,8,5)};
+                var well=new Panel{BackColor=Ui.Surface,Height=text!=null && text.Multiline?120:40,Padding=new Padding(10,8,8,5)};
                 control.BackColor=Ui.Surface;control.Dock=DockStyle.Top;well.Controls.Add(control);
                 well.Paint+=delegate(object o,PaintEventArgs e){using(var p=new Pen(well.ContainsFocus?Ui.Accent:Ui.Line))e.Graphics.DrawLine(p,0,well.Height-1,well.Width,well.Height-1);};
                 control.Enter+=delegate{well.Invalidate();};control.Leave+=delegate{well.Invalidate();};
@@ -66,7 +68,7 @@ namespace ThisBit {
             control.Anchor=AnchorStyles.Left|AnchorStyles.Right;control.Margin=new Padding(14,12,3,12);table.Controls.Add(control,1,row);
         }
         public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
-            Ui.Style(this,"设置 · This Bit Right Here",840,480); MinimumSize=new Size(720,470);
+            Ui.Style(this,"设置 · OneGo",840,480); MinimumSize=new Size(720,470);
             Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
             shell=new WorkspaceShell();SetWorkspace(shell,"设置",WorkspaceShell.RailInk);
             url.Name="SpeechBaseUrl";url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
@@ -94,6 +96,11 @@ namespace ThisBit {
             Section("输出与交付","\uE72D");Field("输出内容",output,"粘贴给 agent 的内容");Field("完成后",delivery,"生成反馈时执行的操作");Field("保存目录",root);
             confirmSeconds.Value=s.ConfirmationLimit;
             Field("长录像确认（秒）",confirmSeconds,"超过此时长，先确认再调用模型");
+            string standard=Settings.HandoffPrompt(null,true,true);
+            prompt.Text=String.IsNullOrWhiteSpace(s.AgentPrompt)?standard:s.AgentPrompt;
+            Field("给 coding agent 的提示词",prompt);
+            Field("",Ui.Row(Ui.Button("恢复默认",()=>prompt.Text=standard),Ui.Button("预览示例",()=>MessageBox.Show(
+                Settings.HandoffPrompt(prompt.Text,true,true)+"\n\n[00:12–00:15] 把这个下拉框移到右侧。\n图 1 · 标注截图.png","交付示例",MessageBoxButtons.OK))));
             Section("存储与清理","\uE74D");
             videoDays.Value=Math.Max(0,s.VideoRetentionDays);screenshotDays.Value=Math.Max(0,s.ScreenshotRetentionDays);
             Field("源录像保留天数",videoDays,"含录制中产生的临时音轨，0 表示长期保留");
@@ -111,6 +118,12 @@ namespace ThisBit {
                 Field("",new Label{AutoSize=true,Text=Speech.MissingKeyMessage,ForeColor=Ui.Accent});
                 Shown+=delegate{servicePage.PerformClick();key.Focus();};
             }
+            Section("个性化","\uE771");layout.Items.AddRange(new[]{"最近交付优先","使用洞察优先"});layout.SelectedIndex=s.InsightsFirst?1:0;
+            Field("首页布局",layout,"两种布局都可以复制和预览反馈");
+            Section("关于与帮助","\uE897");
+            Field("OneGo",new Label{Text="指着屏幕说，一口气交代清楚。",AutoSize=true});
+            Field("版本",new Label{Text=typeof(SettingsWindow).Assembly.GetName().Version.ToString(3),AutoSize=true});
+            Field("使用指南",Ui.Button("查看首次使用引导",()=>{using(var guide=new WelcomeWindow(shortcut.Value))guide.ShowDialog(this);}));
             var saveButton=Ui.Button("保存",delegate {
                 try {
                     var next=Values();
@@ -132,6 +145,7 @@ namespace ThisBit {
             var s=new Settings{BaseUrl=url.Text.Trim(),Secret=Files.Protect(key.Text.Trim()),Model=model.Text.Trim(),
                 Root=Path.GetFullPath(root.Text.Trim()),Hotkey=shortcut.Value,Output=output.SelectedIndex,Delivery=delivery.SelectedIndex,ConfirmAfterSeconds=(int)confirmSeconds.Value,
                 VideoRetentionDays=(int)videoDays.Value,ScreenshotRetentionDays=(int)screenshotDays.Value,
+                InsightsFirst=layout.SelectedIndex==1,AgentPrompt=prompt.Text==Settings.HandoffPrompt(null,true,true)?"":prompt.Text,
                 Microphone=mic.Text==mic.Items[0].ToString() ? "" : mic.Text.Trim()};
             if(s.Output!=2) {Speech.Endpoint(s); if(s.Model.Length==0) throw new ArgumentException("请输入转写模型。");}
             return s;

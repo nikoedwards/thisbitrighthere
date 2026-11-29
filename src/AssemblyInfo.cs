@@ -1,7 +1,7 @@
 using System.Reflection;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Checks")]
-[assembly: AssemblyTitle("This Bit Right Here")]
+[assembly: AssemblyTitle("OneGo")]
 [assembly: AssemblyDescription("Desktop walkthroughs for local coding agents")]
-[assembly: AssemblyProduct("This Bit Right Here")]
-[assembly: AssemblyVersion("0.4.6.0")]
-[assembly: AssemblyFileVersion("0.4.6.0")]
+[assembly: AssemblyProduct("OneGo")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]

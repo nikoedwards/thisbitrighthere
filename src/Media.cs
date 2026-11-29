@@ -118,6 +118,7 @@ namespace ThisBit {
                         using(var sha=SHA256.Create())using(var input=File.OpenRead(raw))hash=Convert.ToBase64String(sha.ComputeHash(input));
                         foreach(var frame in batch[i]) {
                             string key=hash+(frame.Mark ? "/"+Num(frame.X)+"/"+Num(frame.Y) : "");
+                            if(frame.Trail!=null)key+=":"+String.Join(";",frame.Trail.Select(p=>Num(p.X)+","+Num(p.Y)));
                             string relative;
                             if(!known.TryGetValue(key,out relative)) {
                                 relative=Path.Combine(batchName,String.Format("frame-{0:000}.png",known.Count+1));
@@ -152,6 +153,12 @@ namespace ThisBit {
                         float x = (float)(frame.X * (bitmap.Width - 1)), y = (float)(frame.Y * (bitmap.Height - 1));
                         using (var halo = new Pen(Color.White, 5))
                         using (var ring = new Pen(Color.FromArgb(230, 34, 49), 3)) {
+                            if(frame.Trail!=null && frame.Trail.Count>1){
+                                var points=frame.Trail.Select(p=>new PointF((float)(p.X*(bitmap.Width-1)),(float)(p.Y*(bitmap.Height-1)))).ToArray();
+                                halo.LineJoin=ring.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+                                g.DrawLines(halo,points);g.DrawLines(ring,points);
+                                r=Math.Max(4,r*.30f);
+                            }
                             g.DrawEllipse(halo, x-r, y-r, 2*r, 2*r); g.DrawEllipse(ring, x-r, y-r, 2*r, 2*r);
                         }
                     }
