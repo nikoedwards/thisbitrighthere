@@ -34,7 +34,7 @@ namespace ThisBit {
             Controls.Add(label);SetWindowDisplayAffinity(Handle,0x11);SetTime(0);}
         public void SetTime(double t){label.Text="●  录制中   "+TimeSpan.FromSeconds(t).ToString(@"mm\:ss")+"   ·   麦克风开启";}
     }
-    public class MainWindow : Form {
+    public class MainWindow : WorkspaceForm {
         Settings settings; NotifyIcon tray; Label status,detail; HandoffView handoff; HistoryView history; Button record,options,review,retry,copy;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
         RecordingLight light; Process capture; Stopwatch watch=new Stopwatch(); Session session;
@@ -46,7 +46,7 @@ namespace ThisBit {
                 .OrderByDescending(p=>Directory.GetLastWriteTimeUtc(p)).FirstOrDefault();
             Ui.Style(this,"This Bit Right Here",900,530);MinimumSize=new Size(760,475);
             Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
-            var shell=new WorkspaceShell("This Bit Right Here",Icon);Controls.Add(shell);
+            var shell=new WorkspaceShell();SetWorkspace(shell,"This Bit Right Here",WorkspaceShell.RailInk);
             var home=new TableLayoutPanel{ColumnCount=1,RowCount=5,Padding=new Padding(28,24,28,20)};
             home.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             home.RowStyles.Add(new RowStyle(SizeType.AutoSize));

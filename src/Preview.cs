@@ -7,7 +7,7 @@ using System.Linq;
 using System.Windows.Forms;
 
 namespace ThisBit {
-    public class Preview : Form {
+    public class Preview : WorkspaceForm {
         readonly string dir,video;
         readonly Session session;
         readonly ListBox list=new ListBox { Dock=DockStyle.Fill };
@@ -25,7 +25,8 @@ namespace ThisBit {
             Ui.Style(this,"预览反馈 · This Bit Right Here",920,610);MinimumSize=new Size(660,420);
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,208));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));Controls.Add(grid);
+            Icon=Icon.ExtractAssociatedIcon(typeof(Preview).Assembly.Location);
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));SetWorkspace(grid,"反馈预览",Ui.Side);
             var rail=new Panel{Dock=DockStyle.Fill,BackColor=Ui.Side,Padding=new Padding(12,18,12,12),Margin=Padding.Empty};
             var railTitle=new Label{Dock=DockStyle.Top,Text="讲解片段",Height=42,Font=new Font(Font,FontStyle.Bold)};
             list.BorderStyle=BorderStyle.None;list.BackColor=Ui.Side;list.DrawMode=DrawMode.OwnerDrawFixed;
@@ -48,7 +49,7 @@ namespace ThisBit {
             pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pane.RowStyles.Add(new RowStyle(hasImages?SizeType.Absolute:SizeType.Percent,hasImages?82:100));pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            grid.Controls.Add(pane,1,0);pane.Controls.Add(Ui.Heading("反馈预览"),0,0);
+            grid.Controls.Add(pane,1,0);
             pic.Visible=hasImages;pane.Controls.Add(pic,0,1);time.Maximum=(decimal)session.Duration;
             var tools=Ui.Row(frames,new Label{Text="秒",AutoSize=true},time,Ui.Button("换到这一帧",()=>EditFrame(null)));
             tools.Visible=hasImages;pane.Controls.Add(tools,0,2);

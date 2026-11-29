@@ -28,7 +28,7 @@ namespace ThisBit {
             row.Controls.AddRange(c); return row;
         }
     }
-    public class SettingsWindow : Form {
+    public class SettingsWindow : WorkspaceForm {
         TextBox url=new TextBox(),key=new TextBox{UseSystemPasswordChar=true},model=new TextBox(),root=new TextBox();
         readonly ShortcutEditor shortcut;
         ComboBox output=new ComboBox(),delivery=new ComboBox(),mic=new ComboBox();
@@ -65,7 +65,7 @@ namespace ThisBit {
         public SettingsWindow(Settings s, Action<Settings> save=null, bool resolveMissingKey=false) {
             Ui.Style(this,"设置 · This Bit Right Here",840,480); MinimumSize=new Size(720,470);
             Icon=Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
-            shell=new WorkspaceShell("设置",Icon);Controls.Add(shell);
+            shell=new WorkspaceShell();SetWorkspace(shell,"设置",WorkspaceShell.RailInk);
             url.Name="SpeechBaseUrl";url.Text=s.BaseUrl; key.Text=Files.Unprotect(s.Secret); model.Text=s.Model; root.Text=s.Root;
             shortcut=new ShortcutEditor(s.Hotkey);
             output.DropDownStyle=delivery.DropDownStyle=ComboBoxStyle.DropDownList;

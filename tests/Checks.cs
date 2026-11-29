@@ -13,6 +13,35 @@ using ThisBit;
 
 class Checks {
     static int checks;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+
+    static int FrameHit(Form window,Point screen) {
+        int packed=(screen.X & 0xffff) | (screen.Y << 16);
+        return SendMessage(window.Handle,0x84,IntPtr.Zero,new IntPtr(packed)).ToInt32();
+    }
+    static void CheckWindowFrame(SettingsWindow window) {
+        var top=window.PointToScreen(Point.Empty);
+        Check(FrameHit(window,new Point(top.X+240,top.Y+20))==2,"integrated header uses native caption dragging");
+        Check(FrameHit(window,new Point(top.X+240,top.Y+1))==12 &&
+            FrameHit(window,new Point(window.Left+2,window.Top+window.Height/2))==10,"top and side resize handles");
+        var maximize=(Button)window.Controls.Find("窗口最大化",true).Single();
+        var normal=window.Bounds;
+        maximize.PerformClick();Application.DoEvents();
+        Check(window.WindowState==FormWindowState.Maximized && maximize.AccessibleName=="还原" &&
+            System.Windows.Forms.Screen.FromControl(window).WorkingArea.Contains(window.RectangleToScreen(window.ClientRectangle)),
+            "maximize fits the monitor working area");
+        maximize.PerformClick();Application.DoEvents();
+        Check(window.WindowState==FormWindowState.Normal && window.Bounds==normal,"restore keeps the original bounds");
+        var header=window.PointToScreen(new Point(240,20));
+        var position=new IntPtr((header.X & 0xffff) | (header.Y << 16));
+        SendMessage(window.Handle,0xa3,new IntPtr(2),position);Application.DoEvents();
+        Check(window.WindowState==FormWindowState.Maximized,"double-clicking the header maximizes");
+        maximize.PerformClick();Application.DoEvents();
+        ((Button)window.Controls.Find("窗口最小化",true).Single()).PerformClick();Application.DoEvents();
+        Check(window.WindowState==FormWindowState.Minimized,"integrated minimize button");
+        window.WindowState=FormWindowState.Normal;Application.DoEvents();
+    }
     static void CheckWorkspacePages(string sample) {
         using(var settings=new SettingsWindow(new Settings(),null,true)) {
             settings.Show();Application.DoEvents();
@@ -23,6 +52,9 @@ class Checks {
             Check(!address.Visible && settings.Controls.Find("ShortcutValue",true).Single().Visible,"settings navigation swaps fields");
             ((Button)settings.Controls.Find("Page转写服务",true).Single()).PerformClick();
             Check(address.Visible,"return to service settings");
+            CheckWindowFrame(settings);
+            ((Button)settings.Controls.Find("窗口关闭",true).Single()).PerformClick();
+            Check(!settings.Visible,"settings caption close dismisses the window");
         }
         string other=Path.Combine(sample,"history-test");
         Directory.CreateDirectory(other);
