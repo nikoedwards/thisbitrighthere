@@ -73,7 +73,7 @@ namespace ThisBit {
         }
         sealed class Reply { public string text {get;set;} public List<Row> segments {get;set;} }
         sealed class Row { public double start {get;set;} public double end {get;set;} public string text {get;set;} }
-        static async Task<HttpResponseMessage> Request(Settings s, AudioPart part, string format) {
+        static async Task<HttpResponseMessage> Request(Settings s, AudioPart part, string format,ProcessingControl control) {
             if(MissingKey(s)) throw new InvalidOperationException(MissingKeyMessage);
             using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(s))) {
                 var key = Files.Unprotect(s.Secret);
@@ -82,7 +82,7 @@ namespace ThisBit {
                 var audio = new ByteArrayContent(part.Wave); audio.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
                 form.Add(audio, "file", "speech.wav"); form.Add(new StringContent(s.Model), "model");
                 form.Add(new StringContent(format), "response_format");
-                var response=await net.SendAsync(request).ConfigureAwait(false);
+                var response=await control.Dispatch(()=>net.SendAsync(request)).ConfigureAwait(false);
                 if(response.StatusCode==System.Net.HttpStatusCode.Unauthorized) {
                     response.Dispose();
                     string reason=String.IsNullOrWhiteSpace(key) ? "请求未配置 API Key" : "服务拒绝了当前 API Key";
@@ -94,7 +94,7 @@ namespace ThisBit {
         public static async Task Check(Settings s) {
             var part = new AudioPart { Start=0, End=1, Wave=Wav(new byte[32000]) };
             if(WaterPipe.Enabled(s)){await WaterPipe.Check(s,part.Wave).ConfigureAwait(false);return;}
-            using (var response = await Request(s,part,"json").ConfigureAwait(false)) {
+            using (var response = await Request(s,part,"json",new ProcessingControl()).ConfigureAwait(false)) {
                 await Parse(response).ConfigureAwait(false);
             }
         }
@@ -115,8 +115,8 @@ namespace ThisBit {
                 rows.Add(new Segment {Start=part.Start,End=part.End,Text=result.text.Trim()});
             return rows;
         }
-        static async Task<Reply> Fetch(Settings s,AudioPart part,string format) {
-            using(var response=await Request(s,part,format).ConfigureAwait(false))
+        static async Task<Reply> Fetch(Settings s,AudioPart part,string format,ProcessingControl control) {
+            using(var response=await Request(s,part,format,control).ConfigureAwait(false))
                 return await Parse(response).ConfigureAwait(false);
         }
         // Preserve the original gaps so timestamps in a combined upload still map to the screen.
@@ -127,17 +127,20 @@ namespace ThisBit {
             foreach(var p in parts)Buffer.BlockCopy(p.Wave,44,pcm,(int)Math.Round((p.Start-start)*16000)*2,p.Wave.Length-44);
             return new AudioPart{Start=start,End=end,Wave=Wav(pcm)};
         }
-        public static async Task<List<Segment>> Transcribe(Settings s, List<AudioPart> parts, Action<string> status) {
+        public static Task<List<Segment>> Transcribe(Settings s,List<AudioPart> parts,Action<string> status) {
+            return Transcribe(s,parts,status,new ProcessingControl());
+        }
+        internal static async Task<List<Segment>> Transcribe(Settings s, List<AudioPart> parts, Action<string> status,ProcessingControl control) {
             var output=new List<Segment>();
             if(parts.Count==0)return output;
             status("转写 1 / "+parts.Count);
             Reply first;
-            using(var response=await Request(s,parts[0],"verbose_json").ConfigureAwait(false)) {
+            using(var response=await Request(s,parts[0],"verbose_json",control).ConfigureAwait(false)) {
                 if((int)response.StatusCode==400 || (int)response.StatusCode==422) {
                     string body=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     if(body.IndexOf("format",StringComparison.OrdinalIgnoreCase)<0 && body.IndexOf("verbose",StringComparison.OrdinalIgnoreCase)<0)
                         throw new IOException("转写服务 HTTP "+(int)response.StatusCode+" "+Media.Tail(body));
-                    first=await Fetch(s,parts[0],"json").ConfigureAwait(false);
+                    first=await Fetch(s,parts[0],"json",control).ConfigureAwait(false);
                 }else first=await Parse(response).ConfigureAwait(false);
             }
             output.AddRange(Rows(first,parts[0]));
@@ -149,10 +152,10 @@ namespace ThisBit {
                     int start=next++;
                     while(next<parts.Count && parts[next].End-parts[start].Start<=180) next++;
                     var chunk=Combine(parts.GetRange(start,next-start));
-                    output.AddRange(Rows(await Fetch(s,chunk,"verbose_json").ConfigureAwait(false),chunk));
+                    output.AddRange(Rows(await Fetch(s,chunk,"verbose_json",control).ConfigureAwait(false),chunk));
                 }else {
                     var batch=parts.Skip(next).Take(3).ToList();
-                    var results=await Task.WhenAll(batch.Select(async part=>Rows(await Fetch(s,part,"json").ConfigureAwait(false),part))).ConfigureAwait(false);
+                    var results=await Task.WhenAll(batch.Select(async part=>Rows(await Fetch(s,part,"json",control).ConfigureAwait(false),part))).ConfigureAwait(false);
                     foreach(var rows in results)output.AddRange(rows);
                     next+=batch.Count;
                 }

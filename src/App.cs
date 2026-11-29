@@ -27,6 +27,8 @@ namespace ThisBit {
         Settings settings; NotifyIcon tray; Label status,detail; HandoffView handoff; HistoryView history; Button record,options,review,retry,copy;
         System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=40};
         CapturePopup popup; Screen recordingScreen; volatile float micLevel;
+        ProcessingControl processing;
+        string processingStage;
         Process capture; Stopwatch watch=new Stopwatch(); Session session;
         string dir,recordingDir,log=""; object sync=new object(); bool busy,closing,mouseDown,dialog;
         bool starting,cancelRequested,escapeRegistered;
@@ -54,7 +56,7 @@ namespace ThisBit {
             var header=new TableLayoutPanel{ColumnCount=2,RowCount=1,Dock=DockStyle.Top,AutoSize=true,Margin=Padding.Empty};
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.Controls.Add(Ui.Heading("录制工作台"),0,0);
-            record=Ui.Button("开始录制",()=>Toggle(),true);
+            record=Ui.Button("开始录制",()=>{if(processing!=null)ToggleProcessing();else Toggle();},true);
             record.Name="ToggleRecording";
             record.Anchor=AnchorStyles.Right;header.Controls.Add(record,1,0);home.Controls.Add(header,0,0);
             detail=new Label{AutoSize=true,ForeColor=Ui.Muted,Margin=new Padding(0,0,0,22)};
@@ -67,6 +69,7 @@ namespace ThisBit {
             handoff=new HandoffView();home.Controls.Add(handoff,0,3);
             copy=Ui.Button("复制给 agent",CopyLatest,true);
             review=Ui.Button("预览与编辑",OpenPreview);retry=Ui.Button("重新处理",()=>Reprocess());
+            retry.Name="ReprocessRecording";
             var actions=Ui.Row(copy,review,retry,Ui.Button("录制目录",()=>Process.Start("explorer.exe",Media.Quote(settings.Root))));
             actions.Padding=new Padding(0,10,0,0);home.Controls.Add(actions,0,4);
             shell.Page("首页",home,"\uE80F");
@@ -82,7 +85,7 @@ namespace ThisBit {
             Shown+=delegate{if(!Desktop.Bind(Handle,settings.Hotkey,()=>BeginInvoke((Action)Toggle)))Status("快捷键冲突，请到设置改键。");};
         }
         void RefreshHome() {
-            record.Enabled=!busy;options.Enabled=!busy && capture==null;review.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"feedback.md"));
+            record.Enabled=processing!=null || !busy;options.Enabled=!busy && capture==null;review.Enabled=options.Enabled && dir!=null && File.Exists(Path.Combine(dir,"feedback.md"));
             retry.Enabled=options.Enabled && dir!=null;
             detail.Text=settings.Hotkey+"  开始 / 结束     ·     "+Settings.OutputNames[settings.Output]+"     ·     "+Settings.DeliveryNames[settings.Delivery];
             copy.Enabled=review.Enabled;
@@ -90,7 +93,17 @@ namespace ThisBit {
             history.SetAvailable(options.Enabled);
         }
         void Status(string value){status.Text=value;tray.Text=value.Length>45 ? value.Substring(0,45) : "This Bit · "+value;}
-        void BackgroundStatus(string value){if(!IsDisposed) BeginInvoke((Action)(()=>{Status(value);if(popup!=null)popup.ProgressText(value);}));}
+        void UpdateProcessing(){
+            bool paused=processing.Paused;
+            record.Text=paused?"继续处理":"暂停处理";
+            Status(paused?"处理已暂停 · 等待继续":processingStage);
+            if(popup!=null)popup.PauseState(paused,processingStage);
+        }
+        void ToggleProcessing(){
+            if(processing==null)return;
+            if(processing.Paused)processing.Resume();else processing.Pause();
+            UpdateProcessing();
+        }
         void ShowPopup(CapturePopup next) {
             if(popup!=null && !popup.IsDisposed)popup.Close();
             popup=next;if(next!=null)next.Show();
@@ -263,7 +276,30 @@ namespace ThisBit {
         }
         Task ProcessAndDeliver(){return ProcessAndDeliver(dir,session);}
         async Task ProcessAndDeliver(string dir,Session session){
-            await Task.Run(()=>Feedback.Process(dir,session,settings,BackgroundStatus));
+            double duration=await Task.Run(()=>Media.Duration(Path.Combine(dir,"recording.mp4")));
+            bool useCache=File.Exists(Feedback.TranscriptPath(dir,settings));
+            if(settings.NeedsConfirmation(duration,session.Output,useCache)){
+                var decision=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Status("长录像已保存，等待确认");
+                ShowPopup(CapturePopup.ConfirmAnalysis(recordingScreen,duration,settings.ConfirmationLimit,value=>decision.TrySetResult(value)));
+                if(!await decision.Task){
+                    Status("已保留录像，可从历史记录重新处理");
+                    ShowPopup(CapturePopup.Progress(recordingScreen,"已保留录像，未开始分析",2200));return;
+                }
+            }
+            var job=new ProcessingControl();
+            processing=job;processingStage="正在处理录像…";
+            ShowPopup(CapturePopup.Processing(recordingScreen,ToggleProcessing));UpdateProcessing();record.Enabled=true;
+            try{
+                Action<string> report=value=>{if(!IsDisposed)BeginInvoke((Action)(()=>{
+                    if(processing!=job)return;
+                    processingStage=value;UpdateProcessing();
+                }));};
+                await Task.Run(()=>Feedback.Process(dir,session,settings,report,job,duration,useCache));
+                while(job.Paused)await job.WaitAsync();
+            }finally{
+                processing=null;record.Text="开始录制";record.Enabled=!busy;
+            }
             string message;
             if(settings.Delivery==1){
                 ShowPopup(null);

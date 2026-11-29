@@ -35,6 +35,11 @@ namespace ThisBit {
         public string BaseUrl = "https://api.openai.com/v1", Secret = "", Model = "whisper-1", Microphone = "";
         public string Root = Path.Combine(Files.Home, "Sessions"), Hotkey = "RightAlt";
         public int Output = 0, Delivery = 0;
+        public int ConfirmAfterSeconds=60;
+        internal int ConfirmationLimit {get{return ConfirmAfterSeconds>0?ConfirmAfterSeconds:60;}}
+        internal bool NeedsConfirmation(double duration,int output,bool cached){
+            return output!=2 && !cached && duration>ConfirmationLimit;
+        }
         public static Settings Load() { return File.Exists(Files.Config) ? Files.Read<Settings>(Files.Config) : new Settings(); }
     }
     public class Pointer {

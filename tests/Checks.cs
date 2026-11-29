@@ -130,6 +130,62 @@ class Checks {
     static CapturePopup Popup(string title) {
         return Application.OpenForms.OfType<CapturePopup>().FirstOrDefault(p=>p.Text==title);
     }
+    static void CheckProcessingControl() {
+        var settings=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Settings>("{}");
+        Check(settings.ConfirmAfterSeconds==60 && !settings.NeedsConfirmation(60,0,false)
+            && settings.NeedsConfirmation(60.01,0,false),"legacy settings prompt only above sixty seconds");
+        settings.ConfirmAfterSeconds=15;
+        Check(settings.NeedsConfirmation(16,1,false) && !settings.NeedsConfirmation(16,1,true)
+            && !settings.NeedsConfirmation(16,2,false),"custom threshold applies only when model work is needed");
+        int sent=0;
+        var control=new ProcessingControl();
+        var pending=new TaskCompletionSource<int>();
+        var first=control.Dispatch(()=>{sent++;return pending.Task;});
+        control.Pause();control.Pause();
+        var queued=control.Dispatch(()=>Task.FromResult(System.Threading.Interlocked.Increment(ref sent)));
+        var retry=control.Dispatch(()=>Task.FromResult(System.Threading.Interlocked.Increment(ref sent)));
+        pending.SetResult(1);
+        Check(first.Result==1 && sent==1 && !queued.IsCompleted && !retry.IsCompleted,"pause allows in-flight completion and holds queued requests");
+        control.Resume();control.Resume();
+        Check(Task.WaitAll(new Task[]{queued,retry},3000) && sent==3,"resume dispatches each waiting request exactly once");
+    }
+    static void CheckCostGuard() {
+        string root=Path.Combine(Path.GetTempPath(),"ThisBit-Guard-"+Guid.NewGuid().ToString("N"));
+        string dir=Path.Combine(root,"take");Directory.CreateDirectory(dir);
+        string video=Path.Combine(dir,"recording.mp4");
+        Media.Run("-loglevel error -f lavfi -i color=s=160x120:r=10 -f lavfi -i sine=frequency=320 -t 2 -c:v libx264 -threads 1 -c:a aac "+Media.Quote(video));
+        new Session{State="recorded",Output=1}.Save(dir);
+        using(var mock=new Mock(true)){
+            var settings=new Settings{Root=root,Output=1,Delivery=1,ConfirmAfterSeconds=1,Hotkey="F23",BaseUrl=mock.Url,Secret=Files.Protect("test-only")};
+            using(var window=new MainWindow(settings,null,null)){
+                window.Show();
+                var retry=(Button)window.Controls.Find("ReprocessRecording",true).Single();
+                var home=(Button)window.Controls.Find("ToggleRecording",true).Single();
+                retry.PerformClick();WaitFor(()=>Popup("长录像待确认")!=null,"long recording confirmation");
+                Check(mock.Requests==0 && !File.Exists(Path.Combine(dir,"speech.tmp.wav")),"long recording awaits consent before extraction or upload");
+                ((Button)Popup("长录像待确认").Controls["仅保存录像"]).PerformClick();
+                WaitFor(()=>retry.Enabled && Popup("已保留录像，未开始分析")!=null,"save only");
+                Check(mock.Requests==0 && File.Exists(video) && !File.Exists(Path.Combine(dir,"feedback.md")),"declining preserves the video without sending requests");
+                retry.PerformClick();WaitFor(()=>Popup("长录像待确认")!=null,"fresh confirmation on retry");
+                ((Button)Popup("长录像待确认").Controls["开始分析"]).PerformClick();
+                WaitFor(()=>Popup("处理录像")!=null,"processing controls");
+                var button=(Button)Popup("处理录像").Controls["暂停处理"];
+                button.PerformClick();
+                Check(home.Text=="继续处理" && button.Text==home.Text,"popup pause synchronizes the main window");
+                using(var dismiss=new System.Windows.Forms.Timer{Interval=25}){
+                    dismiss.Tick+=delegate{
+                        var preview=Application.OpenForms.OfType<Preview>().FirstOrDefault();
+                        if(preview!=null){dismiss.Stop();preview.DialogResult=DialogResult.Cancel;preview.Close();}
+                    };
+                    dismiss.Start();home.PerformClick();
+                    Check(button.Text=="暂停处理","resume from the main window updates the popup");
+                    WaitFor(()=>Popup("反馈已保存")!=null,"approved handoff");
+                }
+                Check(mock.Requests==1 && Session.Load(dir).State=="ready","approved analysis completes via loopback with one upload");
+                Popup("反馈已保存").Close();
+            }
+        }
+    }
     static void CheckCaptureWorkflow() {
         var root=Path.Combine(Path.GetTempPath(),"ThisBit-Cancel-"+Guid.NewGuid().ToString("N"));
         var previous=Path.Combine(root,"previous");Directory.CreateDirectory(previous);
@@ -383,15 +439,16 @@ class Checks {
         try {
             if(args.Length==2 && args[0]=="--waterpipe-benchmark"){WaterPipeBenchmark(args[1]);return 0;}
             if(args.Contains("--live-hotkeys")) { CheckLiveSingleKeys(); return 0; }
-            if(args.Contains("--capture-workflow")) {
+            if(args.Contains("--capture-workflow") || args.Contains("--cost-guard")) {
                 Exception failure=null;
                 EventHandler run=null;run=delegate{
                     Application.Idle-=run;
-                    try{CheckCaptureWorkflow();}catch(Exception e){failure=e;}finally{Application.ExitThread();}
+                    try{if(args.Contains("--cost-guard"))CheckCostGuard();else CheckCaptureWorkflow();}catch(Exception e){failure=e;}finally{Application.ExitThread();}
                 };
                 Application.Idle+=run;Application.Run();if(failure!=null)throw failure;
                 return 0;
             }
+            CheckProcessingControl();
             try {
                 Speech.Check(new Settings()).GetAwaiter().GetResult();
                 throw new Exception("Expected a local missing-key error");

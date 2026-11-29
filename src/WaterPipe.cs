@@ -30,7 +30,7 @@ namespace ThisBit {
             public Dictionary<string,Segment[]> Done=new Dictionary<string,Segment[]>();
         }
 
-        static async Task<string> Chat(Settings s, byte[] wave, IEnumerable<string> images,string prompt) {
+        static async Task<string> Chat(Settings s, byte[] wave, IEnumerable<string> images,string prompt,ProcessingControl control) {
             if(String.IsNullOrEmpty(s.Secret))throw new InvalidOperationException(Speech.MissingKeyMessage);
             var content=new List<object> {
                 new {type="text",text=prompt},
@@ -43,7 +43,7 @@ namespace ThisBit {
                 request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Files.Unprotect(s.Secret));
                 request.Headers.Add("X-WP-Title","This Bit Right Here");
                 request.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
-                using(var reply=await client.SendAsync(request).ConfigureAwait(false)) {
+                using(var reply=await control.Dispatch(()=>client.SendAsync(request)).ConfigureAwait(false)) {
                     if((int)reply.StatusCode==413)throw new InvalidDataException("Water Pipe 请求过大。");
                     if(!reply.IsSuccessStatusCode)throw new IOException("Water Pipe HTTP "+(int)reply.StatusCode+
                         ((int)reply.StatusCode==401 || (int)reply.StatusCode==403 ? "，请检查 API Key 和模型权限。" : "，可稍后重新处理。"));
@@ -64,7 +64,7 @@ namespace ThisBit {
         }
         internal static async Task Check(Settings s,byte[] silence) {
             using(var sample=new Bitmap(96,64)){
-                var answer=await Chat(s,silence,new[]{Jpeg(sample)},"转写录音。只输出 JSON 对象，含字符串 transcript，静音时为空。").ConfigureAwait(false);
+                var answer=await Chat(s,silence,new[]{Jpeg(sample)},"转写录音。只输出 JSON 对象，含字符串 transcript，静音时为空。",new ProcessingControl()).ConfigureAwait(false);
                 var note=new JavaScriptSerializer().Deserialize<Description>(answer);
                 if(note==null || note.transcript==null)throw new InvalidDataException("Water Pipe 返回内容缺少原话。");
             }
@@ -122,16 +122,17 @@ namespace ThisBit {
             var scenes=new List<double>();
             return parts.ToDictionary(p=>p,p=>Feedback.Select(new Segment{Start=p.Start,End=p.End},session.Pointer,scenes,session.Duration));
         }
-        internal static Task<List<Segment>> Describe(Settings settings,List<AudioPart> parts,string video,Session session,Action<string> status) {
+        internal static Task<List<Segment>> Describe(Settings settings,List<AudioPart> parts,string video,Session session,Action<string> status,ProcessingControl control) {
             var selected=SelectFrames(parts,session);
-            return RunBatches(Batches(parts,selected),video,status,batch=>AnalyzeChecked(settings,batch,video,session.Duration,selected));
+            return RunBatches(Batches(parts,selected),video,status,batch=>AnalyzeChecked(settings,batch,video,session.Duration,selected,control));
         }
-        static async Task<Segment[]> AnalyzeChecked(Settings settings,List<AudioPart> batch,string video,double duration,Dictionary<AudioPart,List<Frame>> selected) {
-            try{return await AnalyzeBatch(batch,video,duration,selected,(wave,images,prompt)=>Chat(settings,wave,images,prompt)).ConfigureAwait(false);}
+        static async Task<Segment[]> AnalyzeChecked(Settings settings,List<AudioPart> batch,string video,double duration,Dictionary<AudioPart,List<Frame>> selected,ProcessingControl control) {
+            await control.WaitAsync().ConfigureAwait(false);
+            try{return await AnalyzeBatch(batch,video,duration,selected,(wave,images,prompt)=>Chat(settings,wave,images,prompt,control)).ConfigureAwait(false);}
             catch(InvalidDataException){if(batch.Count==1)throw;}
             int mid=batch.Count/2;
-            var left=await AnalyzeChecked(settings,batch.GetRange(0,mid),video,duration,selected).ConfigureAwait(false);
-            var right=await AnalyzeChecked(settings,batch.GetRange(mid,batch.Count-mid),video,duration,selected).ConfigureAwait(false);
+            var left=await AnalyzeChecked(settings,batch.GetRange(0,mid),video,duration,selected,control).ConfigureAwait(false);
+            var right=await AnalyzeChecked(settings,batch.GetRange(mid,batch.Count-mid),video,duration,selected,control).ConfigureAwait(false);
             return left.Concat(right).ToArray();
         }
         internal static async Task<List<Segment>> RunBatches(List<List<AudioPart>> batches,string video,Action<string> status,Func<List<AudioPart>,Task<Segment[]>> analyze) {

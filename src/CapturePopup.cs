@@ -106,6 +106,30 @@ namespace ThisBit {
             return p;
         }
         internal void ProgressText(string text){if(caption!=null && !IsDisposed)caption.Text=text;}
+        internal static CapturePopup ConfirmAnalysis(Screen screen,double duration,int limit,Action<bool> choose) {
+            var p=new CapturePopup(screen,new Size(360,158),14){Text="长录像待确认"};
+            p.Line("录像已保存 · "+Session.Stamp(duration),new Rectangle(16,10,332,29),Color.White,12,true);
+            p.Line("超过 "+limit+" 秒。分析会调用模型，可能产生费用。",new Rectangle(16,46,334,27),Secondary,9);
+            p.Line("也可以先保留录像，稍后从历史记录处理。",new Rectangle(16,72,334,23),Secondary,9);
+            p.Button("仅保存录像","仅保存录像",new Rectangle(16,109,108,32),Color.FromArgb(58,59,67),Color.White,()=>choose(false));
+            p.Button("开始分析","开始分析",new Rectangle(137,109,108,32),Color.White,Surface,()=>choose(true));
+            p.FormClosed+=delegate{choose(false);};
+            return p;
+        }
+        Button pauseButton;
+        internal static CapturePopup Processing(Screen screen,Action toggle) {
+            var p=new CapturePopup(screen,new Size(348,50),20){Text="处理录像"};
+            p.caption=p.Line("准备分析…",new Rectangle(14,4,240,42),Color.White,9);
+            p.Button("暂停处理","暂停处理",new Rectangle(254,9,83,32),Color.White,Surface,toggle);
+            p.pauseButton=(Button)p.Controls["暂停处理"];
+            return p;
+        }
+        internal void PauseState(bool paused,string progress){
+            if(pauseButton==null || IsDisposed)return;
+            pauseButton.Text=pauseButton.AccessibleName=paused?"继续处理":"暂停处理";
+            tips.SetToolTip(pauseButton,pauseButton.Text);
+            ProgressText(paused?"已暂停新请求 · 已发请求可能计费":progress);
+        }
         internal static CapturePopup Result(Screen screen,string title,string summary,string excerpt,Action preview,Action copy) {
             int extra=String.IsNullOrWhiteSpace(excerpt)?0:26;
             var p=new CapturePopup(screen,new Size(316,148+extra),14){Text=title};

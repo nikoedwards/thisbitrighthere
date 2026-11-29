@@ -22,6 +22,10 @@ The current app UI is in Simplified Chinese. To change the shortcut, choose a pr
 
 Water Pipe groups nearby passages and processes up to two batches at a time. The progress indicator shows completed batches and the original passage count. Each batch is saved with the individual timestamps, so **重新处理** resumes after an interruption.
 
+When a recording exceeds **60 seconds** and needs a model request, the app saves it locally and waits for **开始分析** (Start analysis). Choose **仅保存录像** (Keep recording only) to defer it to History. Change the threshold in **设置 → 输出与交付 → 长录像确认（秒）**. Video-only exports and sessions with a complete cached transcript can finish locally.
+
+Use **暂停处理 / 继续处理** (Pause / Resume) in the progress popup or main window during analysis. Pausing blocks new model requests immediately. Requests already sent may still be billed. Resuming continues the same job.
+
 Home pairs a marked frame with its narration from the latest handoff. Copy the brief directly into the current agent chat. Open **历史记录** (History) to play, preview or reprocess a selected walkthrough. **设置** (Settings) groups recording, output and transcription options. In Preview, selecting a timestamp reveals its narration and marked frames.
 
 ![Recent handoff in the recording workbench](docs/workbench.png)
